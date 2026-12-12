@@ -2,7 +2,7 @@
 
 > Deploy [Hermes Agent](https://github.com/NousResearch/hermes-agent) on AWS using Amazon Bedrock and native AWS services. One-click CloudFormation deployment — no API keys, no manual setup.
 
-> 🦞 **Sister project:** Prefer a TypeScript agent with 20+ IM channels and Web UI? See **[OpenClaw on AWS with Bedrock](https://github.com/aws-samples/sample-OpenClaw-on-AWS-with-Bedrock)** — same one-click CloudFormation + Bedrock deploy, built around the most popular open-source AI assistant (346K+ stars).
+> 🦞 **Sister project:** Prefer a TypeScript agent with 20+ IM channels and Web UI? See **[OpenClaw on AWS with Bedrock](https://github.com/aws-samples/sample-OpenClaw-on-AWS-with-Bedrock)** — same one-click CloudFormation + Bedrock deploy, built around the most popular open-source AI assistant (396K+ stars as of 2026-12-13).
 
 English | [简体中文](README_CN.md)
 
@@ -33,22 +33,24 @@ Our native Bedrock provider has been merged into Hermes Agent:
 | [#3863](https://github.com/NousResearch/hermes-agent/issues/3863) | Resolved | Original feature request for native Bedrock support |
 | [#31322](https://github.com/NousResearch/hermes-agent/issues/31322) | Addressed by #34476 | Support `service_tier` for Bedrock (flex = 50% cost reduction) |
 
-This deployment now installs from the official PyPI release. No fork needed.
+This deployment installs a pinned upstream release (`HermesVersion` parameter, default `v1.0.2`) with the official Hermes installer. No fork needed.
 
 ---
 
 ## What is Hermes Agent?
 
-[Hermes Agent](https://github.com/NousResearch/hermes-agent) is an open-source, self-improving AI agent built by [Nous Research](https://nousresearch.com). 93K+ GitHub stars, 300+ contributors, MIT licensed. It creates skills from experience, improves them during use, and builds a persistent model of who you are across sessions.
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) is an open-source, self-improving AI agent built by [Nous Research](https://nousresearch.com). 270K+ GitHub stars (as of 2026-12-13), MIT licensed. It creates skills from experience, improves them during use, and builds a persistent model of who you are across sessions.
 
 This project is the **Hermes Agent** counterpart to our [OpenClaw on AWS with Bedrock](https://github.com/JiaDe-Wu/clawdbot-aws-bedrock) deployment (accepted into [aws-samples](https://github.com/aws-samples/sample-Moltbot-on-AWS-with-Bedrock)).
 
 ### Hermes Agent vs OpenClaw
 
+> Star counts read on 2026-12-13. The other rows were compiled in May 2026 and have not been re-checked against Hermes v1.0 or the current OpenClaw release.
+
 | Dimension | OpenClaw | Hermes Agent | Edge |
 |-----------|----------|-------------|------|
-| GitHub Stars | 375K+ | 172K+ | OpenClaw |
-| Contributors | 2400+ | 1380+ | OpenClaw |
+| GitHub Stars | 396K+ | 270K+ | OpenClaw |
+| Contributors (May 2026) | 2400+ | 1380+ | OpenClaw |
 | Language | TypeScript / Node.js | Python | Depends |
 | License | MIT | MIT | Tie |
 | Architecture | Gateway-centric control plane | AIAgent self-evolving loop | Hermes |
@@ -98,7 +100,7 @@ This project is the **Hermes Agent** counterpart to our [OpenClaw on AWS with Be
 **What happens automatically:**
 - Creates VPC, subnets, security groups
 - Launches EC2 instance (Ubuntu 24.04)
-- Installs Python 3.12, Hermes Agent, boto3
+- Installs Hermes Agent `v1.0.2` (pinned, `HermesVersion` parameter) with the official installer, which manages its own Python 3.14 through `uv`, plus the `bedrock` and `anthropic` extras
 - Configures Bedrock as the default provider with IAM role authentication
 - Signals CloudFormation when ready
 
@@ -107,7 +109,7 @@ This project is the **Hermes Agent** counterpart to our [OpenClaw on AWS with Be
 ```bash
 git clone https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock.git
 cd sample-hermes-agent-on-aws-with-bedrock
-./deploy.sh hermes-bedrock us-east-2 your-keypair
+./deploy.sh hermes-bedrock us-east-1 your-keypair
 ```
 
 ---
@@ -133,7 +135,7 @@ hermes chat
 
 ```bash
 # Copy from CloudFormation Outputs → Step2ConnectSSM
-aws ssm start-session --target i-0xxxxxxxxxxxx --region us-east-2
+aws ssm start-session --target i-0xxxxxxxxxxxx --region us-east-1
 
 # Then:
 sudo su - ubuntu
@@ -159,11 +161,13 @@ hermes chat
 
 If you provided `FeishuAppId` and `FeishuAppSecret` during deployment, the Feishu gateway is already running. Just message your bot in Feishu — it works immediately.
 
+Since Hermes v1.0, Feishu/Lark ships as the official `feishu` plugin. The template stores the App Secret in AWS Secrets Manager (not in instance user data), installs the plugin with `hermes plugins install feishu`, writes `FEISHU_APP_ID` / `FEISHU_APP_SECRET` to `~/.hermes/.env`, and starts the gateway with `hermes gateway install`.
+
 **Don't have a Feishu app yet?** Create one in 2 minutes:
 1. Go to [open.feishu.cn](https://open.feishu.cn) → Create App → Custom App
 2. Enable "Bot" capability, add "Receive messages" event permission
 3. Copy the App ID and App Secret
-4. Redeploy the stack with these values (or SSH in and add them to `~/.hermes/.env`)
+4. Redeploy the stack with these values, or connect and run `hermes plugins install feishu`, add them to `~/.hermes/.env`, then `hermes gateway install`
 
 ### Commands
 
@@ -190,16 +194,19 @@ If you provided `FeishuAppId` and `FeishuAppSecret` during deployment, the Feish
 
 ## Available Bedrock Models
 
+Checked ACTIVE in `us-east-1` with `aws bedrock list-inference-profiles` / `list-foundation-models` on 2026-12-13.
+
 | Model | ID | Best For |
 |-------|-----|---------|
-| **Claude Sonnet 4.6** (default) | `us.anthropic.claude-sonnet-4-6` | General purpose, coding |
-| **Claude Opus 4.8** | `us.anthropic.claude-opus-4-8` | Most capable, complex reasoning |
-| **Claude Opus 4.6** | `us.anthropic.claude-opus-4-6-v1` | Complex reasoning |
-| **Claude Haiku 4.5** | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | Fast, cheap |
+| **Claude Sonnet 5.5** (default) | `us.anthropic.claude-sonnet-5-5` | General purpose, coding |
+| **Claude Opus 5.5** | `us.anthropic.claude-opus-5-5` | Most capable, complex reasoning |
+| **Claude Haiku 5.5** | `us.anthropic.claude-haiku-5-5` | Fast, cheap |
+| **Claude Sonnet 4.6** | `us.anthropic.claude-sonnet-4-6` | Previous generation |
+| **Amazon Nova 2 Lite** | `us.amazon.nova-2-lite-v1:0` | AWS-native, fast, 1M context |
 | **Amazon Nova Pro** | `us.amazon.nova-pro-v1:0` | AWS-native, balanced |
-| **Amazon Nova Micro** | `us.amazon.nova-micro-v1:0` | Fastest, cheapest |
+| **Kimi K3.1** | `us.moonshotai.kimi-k3.1` | Open-weight, long context |
+| **GLM 5.4** | `us.zai.glm-5.4` | Open-weight |
 | **DeepSeek V3.2** | `deepseek.v3.2` | Strong open model |
-| **Llama 4 Scout 17B** | `us.meta.llama4-scout-17b-instruct-v1:0` | Meta's latest |
 
 > Use `hermes model` to discover all available models in your region dynamically.
 
@@ -234,7 +241,7 @@ You → Telegram/Discord/Slack/Feishu → EC2 (Hermes Agent) → Bedrock (Claude
 ## Cleanup
 
 ```bash
-aws cloudformation delete-stack --stack-name hermes-bedrock --region us-east-2
+aws cloudformation delete-stack --stack-name hermes-bedrock --region us-east-1
 ```
 
 Or delete from the [CloudFormation Console](https://console.aws.amazon.com/cloudformation/).
@@ -267,7 +274,7 @@ Follows the same architecture as [OpenClaw's `extensions/amazon-bedrock/`](https
 ### Testing
 
 - **137 automated tests** — all passing on Python 3.11 + 3.14
-- **5 models end-to-end** — Claude Opus 4.8, Claude Sonnet 4.6, Nova Pro, DeepSeek V3.2, Llama 4 Scout
+- **5 models end-to-end** (April 2026, before the upstream merge) — Claude Opus 4.8, Claude Sonnet 4.6, Nova Pro, DeepSeek V3.2, Llama 4 Scout
 - **CloudFormation end-to-end** — stack deploy → SSM connect → `hermes chat` → multi-model
 - **Gateway verified** — Feishu messaging platform tested with auto-reconnect
 

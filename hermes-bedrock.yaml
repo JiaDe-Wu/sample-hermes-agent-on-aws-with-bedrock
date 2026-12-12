@@ -19,9 +19,9 @@ Metadata:
           - CreateVPCEndpoints
           - AllowedSSHCIDR
       - Label:
-          default: "Hermes Source (Advanced)"
+          default: "Hermes Version (Advanced)"
         Parameters:
-          - HermesInstallSource
+          - HermesVersion
       - Label:
           default: "Messaging (Optional)"
         Parameters:
@@ -31,17 +31,18 @@ Metadata:
 Parameters:
   BedrockModel:
     Type: String
-    Default: "us.anthropic.claude-sonnet-4-6"
-    Description: "Bedrock model ID — inference profile IDs recommended for best capacity"
+    Default: "us.anthropic.claude-sonnet-5-5"
+    Description: "Bedrock model ID — US cross-region inference profiles (us.*) recommended for best capacity. List checked ACTIVE in us-east-1 on 2026-12-13."
     AllowedValues:
+      - "us.anthropic.claude-sonnet-5-5"
+      - "us.anthropic.claude-opus-5-5"
+      - "us.anthropic.claude-haiku-5-5"
       - "us.anthropic.claude-sonnet-4-6"
-      - "us.anthropic.claude-opus-4-6-v1"
-      - "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+      - "us.amazon.nova-2-lite-v1:0"
       - "us.amazon.nova-pro-v1:0"
-      - "us.amazon.nova-micro-v1:0"
+      - "us.moonshotai.kimi-k3.1"
+      - "us.zai.glm-5.4"
       - "deepseek.v3.2"
-      - "us.meta.llama4-scout-17b-instruct-v1:0"
-      - "us.meta.llama4-maverick-17b-instruct-v1:0"
 
   InstanceType:
     Type: String
@@ -70,29 +71,32 @@ Parameters:
       - "true"
       - "false"
 
-  HermesInstallSource:
+  HermesVersion:
     Type: String
-    Default: "hermes-agent"
-    Description: "Hermes install source — official PyPI release (native Bedrock support included since PR #10549)"
-    AllowedValues:
-      - "hermes-agent"
-      - "git+https://github.com/JiaDe-Wu/hermes-agent.git@feat/native-aws-bedrock-provider"
+    Default: "v1.0.2"
+    AllowedPattern: "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+    ConstraintDescription: "Must be a Hermes Agent release tag such as v1.0.2"
+    Description: "Hermes Agent release tag to install with the official installer (pinned to the tag's commit). See https://github.com/NousResearch/hermes-agent/releases"
 
   FeishuAppId:
     Type: String
     Default: ""
-    Description: "Feishu/Lark App ID (optional — leave empty to skip Feishu setup). Create at open.feishu.cn"
+    AllowedPattern: "^[A-Za-z0-9_]*$"
+    ConstraintDescription: "Letters, digits and underscores only (for example cli_a1b2c3d4e5f6)"
+    Description: "Feishu/Lark App ID (optional — leave App ID and App Secret empty to skip Feishu setup). Create at open.feishu.cn"
 
   FeishuAppSecret:
     Type: String
     Default: ""
     NoEcho: true
-    Description: "Feishu/Lark App Secret (optional — leave empty to skip Feishu setup)"
+    Description: "Feishu/Lark App Secret (optional). Stored in AWS Secrets Manager, never in instance user data."
 
 Conditions:
   CreateEndpoints: !Equals [!Ref CreateVPCEndpoints, "true"]
   AllowSSH: !Not [!Equals [!Ref AllowedSSHCIDR, "127.0.0.1/32"]]
-  ConfigureFeishu: !Not [!Equals [!Ref FeishuAppId, ""]]
+  ConfigureFeishu: !And
+    - !Not [!Equals [!Ref FeishuAppId, ""]]
+    - !Not [!Equals [!Ref FeishuAppSecret, ""]]
 
 Resources:
   # ==================== Wait Condition ====================
@@ -104,8 +108,16 @@ Resources:
     DependsOn: HermesInstance
     Properties:
       Handle: !Ref HermesWaitHandle
-      Timeout: '900'
+      Timeout: '1800'
       Count: 1
+
+  # ==================== Feishu secret (optional) ====================
+  FeishuAppSecretStore:
+    Type: AWS::SecretsManager::Secret
+    Condition: ConfigureFeishu
+    Properties:
+      Description: !Sub "Feishu/Lark App Secret for Hermes Agent stack ${AWS::StackName}"
+      SecretString: !Ref FeishuAppSecret
 
   # ==================== VPC and Network ====================
   HermesVPC:
@@ -240,7 +252,6 @@ Resources:
             Action: 'sts:AssumeRole'
       ManagedPolicyArns:
         - 'arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore'
-        - 'arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy'
       Policies:
         - PolicyName: BedrockAccess
           PolicyDocument:
@@ -250,21 +261,21 @@ Resources:
                 Action:
                   - 'bedrock:InvokeModel'
                   - 'bedrock:InvokeModelWithResponseStream'
-                  - 'bedrock:Converse'
-                  - 'bedrock:ConverseStream'
                   - 'bedrock:ListFoundationModels'
                   - 'bedrock:ListInferenceProfiles'
                   - 'bedrock:GetFoundationModel'
                 Resource: '*'
-        - PolicyName: SSMParameter
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action:
-                  - 'ssm:PutParameter'
-                  - 'ssm:GetParameter'
-                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/hermes/${AWS::StackName}/*'
+        - !If
+          - ConfigureFeishu
+          - PolicyName: FeishuSecretRead
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - 'secretsmanager:GetSecretValue'
+                  Resource: !Ref FeishuAppSecretStore
+          - !Ref AWS::NoValue
 
   HermesInstanceProfile:
     Type: AWS::IAM::InstanceProfile
@@ -297,7 +308,7 @@ Resources:
   HermesInstance:
     Type: AWS::EC2::Instance
     Properties:
-      ImageId: !Sub '{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id}}'
+      ImageId: '{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id}}'
       InstanceType: !Ref InstanceType
       KeyName: !Ref KeyPairName
       IamInstanceProfile: !Ref HermesInstanceProfile
@@ -313,190 +324,159 @@ Resources:
             VolumeType: gp3
             DeleteOnTermination: true
       UserData:
-        Fn::Base64: !Sub |
-          #!/bin/bash
-          exec > >(tee /var/log/hermes-setup.log) 2>&1
-          echo "=========================================="
-          echo "Hermes Agent on AWS Setup: $(date)"
-          echo "=========================================="
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            exec > >(tee /var/log/hermes-setup.log) 2>&1
+            echo "=========================================="
+            echo "Hermes Agent on AWS Setup: $(date)"
+            echo "=========================================="
 
-          export DEBIAN_FRONTEND=noninteractive
+            export DEBIAN_FRONTEND=noninteractive
+            WAIT_HANDLE='${HermesWaitHandle}'
+            AWS_REGION="${AWS::Region}"
+            INSTANCE_ID="unknown"
 
-          # [1/7] System update
-          echo "[1/7] Updating system..."
-          apt-get update -qq
-          apt-get upgrade -y -qq
-          apt-get install -y -qq python3-venv python3-dev python3-pip git curl unzip
+            # Report the result to the CloudFormation wait condition.
+            signal_cfn() {
+              local data="hermes-agent ${HermesVersion} | model: ${BedrockModel} | region: $AWS_REGION | instance: $INSTANCE_ID"
+              curl -sS -X PUT -H 'Content-Type:' \
+                --data-binary "{\"Status\":\"$1\",\"Reason\":\"$2\",\"UniqueId\":\"hermes\",\"Data\":\"$data\"}" \
+                "$WAIT_HANDLE"
+            }
+            fail() {
+              echo "ERROR: $1"
+              signal_cfn FAILURE "$1 (see /var/log/hermes-setup.log)"
+              exit 1
+            }
 
-          # [2/7] Install AWS CLI v2
-          echo "[2/7] Installing AWS CLI..."
-          curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
-          unzip -q awscliv2.zip && ./aws/install && rm -rf aws awscliv2.zip
+            # [1/7] System packages
+            echo "[1/7] Updating system..."
+            apt-get update -qq
+            apt-get upgrade -y -qq
+            apt-get install -y -qq git curl unzip ca-certificates libatomic1 || fail "apt-get install failed"
 
-          # [3/7] Configure SSM Agent
-          echo "[3/7] Configuring SSM Agent..."
-          snap start amazon-ssm-agent 2>/dev/null || systemctl start amazon-ssm-agent 2>/dev/null || true
+            # [2/7] Detect region and instance
+            echo "[2/7] Detecting AWS region..."
+            IMDS_TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+            DETECTED_REGION=$(curl -s -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/placement/region)
+            if [ -n "$DETECTED_REGION" ]; then AWS_REGION="$DETECTED_REGION"; fi
+            DETECTED_ID=$(curl -s -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+            if [ -n "$DETECTED_ID" ]; then INSTANCE_ID="$DETECTED_ID"; fi
+            echo "Region: $AWS_REGION, Instance: $INSTANCE_ID"
 
-          # [4/7] Detect region
-          echo "[4/7] Detecting AWS region..."
-          IMDS_TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
-          AWS_REGION=$(curl -s -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/placement/region)
-          if [ -z "$AWS_REGION" ]; then AWS_REGION="${AWS::Region}"; fi
-          INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
-          if [ -z "$INSTANCE_ID" ]; then INSTANCE_ID="unknown"; fi
-          echo "Region: $AWS_REGION, Instance: $INSTANCE_ID"
+            # [3/7] Install AWS CLI v2
+            echo "[3/7] Installing AWS CLI..."
+            curl -fsS "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip || fail "AWS CLI download failed"
+            (cd /tmp && unzip -q awscliv2.zip && ./aws/install && rm -rf aws awscliv2.zip) || fail "AWS CLI install failed"
 
-          # [5/7] Install Hermes Agent
-          echo "[5/7] Installing Hermes Agent..."
-          sudo -H -u ubuntu bash << 'HERMES_INSTALL'
-          set -e
-          cd ~
+            # [4/7] Configure SSM Agent
+            echo "[4/7] Configuring SSM Agent..."
+            snap start amazon-ssm-agent 2>/dev/null || systemctl start amazon-ssm-agent 2>/dev/null || true
 
-          # Create venv with system Python (3.12+ on Ubuntu 24.04)
-          python3 -m venv ~/hermes-venv
-          source ~/hermes-venv/bin/activate
-          pip install --upgrade pip setuptools wheel
+            # [5/7] Write Hermes config before install (the installer keeps an existing config.yaml)
+            echo "[5/7] Writing Hermes config..."
+            install -d -m 700 -o ubuntu -g ubuntu /home/ubuntu/.hermes
+            cat > /home/ubuntu/.hermes/config.yaml << YAMLEOF
+            model:
+              default: ${BedrockModel}
+              provider: bedrock
+              base_url: https://bedrock-runtime.$AWS_REGION.amazonaws.com
 
-          # Install Hermes with Bedrock support
-          pip install "${HermesInstallSource}"
-          pip install boto3
+            bedrock:
+              region: $AWS_REGION
+              discovery:
+                enabled: true
 
-          # Add to PATH
-          echo '' >> ~/.bashrc
-          echo '# Hermes Agent' >> ~/.bashrc
-          echo 'source ~/hermes-venv/bin/activate' >> ~/.bashrc
-          echo "export AWS_REGION=$AWS_REGION" >> ~/.bashrc
-          echo "export AWS_DEFAULT_REGION=$AWS_REGION" >> ~/.bashrc
-          HERMES_INSTALL
+            approvals:
+              mode: smart
 
-          # [6/7] Configure Hermes
-          echo "[6/7] Configuring Hermes Agent..."
-          sudo -H -u ubuntu bash << HERMES_CONFIG
-          set -e
-          source ~/hermes-venv/bin/activate
-          export AWS_REGION=$AWS_REGION
-          export AWS_DEFAULT_REGION=$AWS_REGION
+            terminal:
+              backend: local
+              cwd: .
+              timeout: 180
 
-          # Create config directory
-          mkdir -p ~/.hermes
+            memory:
+              memory_enabled: true
+              user_profile_enabled: true
 
-          # Write config.yaml
-          cat > ~/.hermes/config.yaml << 'YAMLEOF'
-          model:
-            default: ${BedrockModel}
-            provider: bedrock
-            base_url: https://bedrock-runtime.REGION_PLACEHOLDER.amazonaws.com
-
-          bedrock:
-            region: REGION_PLACEHOLDER
-            discovery:
+            compression:
               enabled: true
+              threshold: 0.50
 
-          agent:
-            approval_mode: auto
+            display:
+              streaming: true
+            YAMLEOF
+            chown ubuntu:ubuntu /home/ubuntu/.hermes/config.yaml
+            chmod 600 /home/ubuntu/.hermes/config.yaml
 
-          terminal:
-            backend: local
-            cwd: .
-            timeout: 180
-            approval: "off"
+            # [6/7] Install Hermes Agent with the official installer, pinned to the release tag
+            echo "[6/7] Installing Hermes Agent ${HermesVersion}..."
+            sudo -H -u ubuntu env HERMES_VERSION="${HermesVersion}" AWS_REGION="$AWS_REGION" bash << 'HERMES_INSTALL' || fail "Hermes Agent install failed"
+            set -euo pipefail
+            cd ~
+            REPO=https://github.com/NousResearch/hermes-agent.git
+            REFS=$(git ls-remote --tags "$REPO" "refs/tags/$HERMES_VERSION" "refs/tags/$HERMES_VERSION^{}")
+            COMMIT=$(echo "$REFS" | awk '$2 ~ /\^\{\}$/ {print $1}')
+            if [ -z "$COMMIT" ]; then COMMIT=$(echo "$REFS" | awk 'NR==1 {print $1}'); fi
+            if [ -z "$COMMIT" ]; then echo "Hermes release tag $HERMES_VERSION not found"; exit 1; fi
+            echo "Hermes $HERMES_VERSION -> commit $COMMIT"
+            curl -fsSL "https://raw.githubusercontent.com/NousResearch/hermes-agent/$COMMIT/scripts/install.sh" -o /tmp/hermes-install.sh
+            bash /tmp/hermes-install.sh --commit "$COMMIT" --non-interactive --skip-computer-use --no-gateway-service
+            export PATH="$HOME/.local/bin:$PATH"
+            # Bedrock (boto3) and the Anthropic SDK used for Claude on Bedrock are opt-in extras
+            hermes pm install --extra bedrock --extra anthropic
+            hermes --version
+            {
+              echo ''
+              echo '# Hermes Agent on AWS'
+              echo "export AWS_REGION=$AWS_REGION"
+              echo "export AWS_DEFAULT_REGION=$AWS_REGION"
+            } >> ~/.bashrc
+            HERMES_INSTALL
 
-          memory:
-            memory_enabled: true
-            user_profile_enabled: true
+            # [6.5/7] Configure Feishu gateway (only when App ID and App Secret were provided)
+            FEISHU_APP_ID='${FeishuAppId}'
+            FEISHU_SECRET_ARN='${FeishuSecretArn}'
+            if [ -n "$FEISHU_SECRET_ARN" ]; then
+              echo "[6.5/7] Configuring Feishu gateway..."
+              FEISHU_APP_SECRET=$(/usr/local/bin/aws secretsmanager get-secret-value --region "$AWS_REGION" \
+                --secret-id "$FEISHU_SECRET_ARN" --query SecretString --output text) || fail "could not read the Feishu secret"
+              touch /home/ubuntu/.hermes/.env
+              {
+                echo "FEISHU_APP_ID=$FEISHU_APP_ID"
+                echo "FEISHU_APP_SECRET=$FEISHU_APP_SECRET"
+                echo "FEISHU_DOMAIN=feishu"
+              } >> /home/ubuntu/.hermes/.env
+              unset FEISHU_APP_SECRET
+              chown ubuntu:ubuntu /home/ubuntu/.hermes/.env
+              chmod 600 /home/ubuntu/.hermes/.env
+              loginctl enable-linger ubuntu
+              sudo -H -u ubuntu env XDG_RUNTIME_DIR="/run/user/$(id -u ubuntu)" bash << 'FEISHU_SETUP' || fail "Feishu gateway setup failed"
+            set -euo pipefail
+            export PATH="$HOME/.local/bin:$PATH"
+            # Feishu/Lark ships as the official 'feishu' plugin since Hermes v1.0
+            hermes plugins install feishu --yes-deps --enable
+            hermes gateway install --if-missing --start-on-login
+            FEISHU_SETUP
+              echo "  Feishu gateway configured and started"
+            else
+              echo "[6.5/7] Skipping Feishu (no App ID and App Secret provided)"
+            fi
 
-          compression:
-            enabled: true
-            threshold: 0.50
+            # [7/7] Signal CloudFormation
+            echo "[7/7] Signaling completion..."
+            sudo -u ubuntu bash -c "echo '$INSTANCE_ID' > ~/.hermes/instance_id.txt"
+            sudo -u ubuntu bash -c "echo '$AWS_REGION' > ~/.hermes/region.txt"
+            signal_cfn SUCCESS "Hermes Agent ready"
 
-          display:
-            streaming: true
-          YAMLEOF
-
-          # Replace region placeholder
-          sed -i "s/REGION_PLACEHOLDER/$AWS_REGION/g" ~/.hermes/config.yaml
-
-          # Enable systemd linger for gateway service
-          sudo loginctl enable-linger ubuntu
-          HERMES_CONFIG
-
-          # [6.5/7] Configure Feishu gateway (if credentials provided)
-          FEISHU_APP_ID="${FeishuAppId}"
-          FEISHU_APP_SECRET="${FeishuAppSecret}"
-          if [ -n "$FEISHU_APP_ID" ] && [ -n "$FEISHU_APP_SECRET" ]; then
-            echo "[6.5/7] Configuring Feishu gateway..."
-            sudo -H -u ubuntu bash << FEISHU_SETUP
-          set -e
-          source ~/hermes-venv/bin/activate
-
-          # Write Feishu credentials to .env
-          cat >> ~/.hermes/.env << ENVEOF
-          FEISHU_APP_ID=$FEISHU_APP_ID
-          FEISHU_APP_SECRET=$FEISHU_APP_SECRET
-          FEISHU_DOMAIN=feishu
-          ENVEOF
-
-          # Install lark-oapi for Feishu WebSocket
-          pip install -q lark-oapi
-
-          # Set up gateway as systemd user service
-          mkdir -p ~/.config/systemd/user
-          cat > ~/.config/systemd/user/hermes-gateway.service << 'SVCEOF'
-          [Unit]
-          Description=Hermes Agent Gateway - Feishu
-          After=network-online.target
-          Wants=network-online.target
-
-          [Service]
-          Type=simple
-          ExecStart=%h/hermes-venv/bin/python -m hermes_cli.main gateway run --replace
-          WorkingDirectory=%h
-          Environment="PATH=%h/hermes-venv/bin:/usr/local/bin:/usr/bin:/bin"
-          Environment="VIRTUAL_ENV=%h/hermes-venv"
-          Environment="HERMES_HOME=%h/.hermes"
-          Restart=always
-          RestartSec=5
-
-          [Install]
-          WantedBy=default.target
-          SVCEOF
-
-          systemctl --user daemon-reload
-          systemctl --user enable hermes-gateway
-          systemctl --user start hermes-gateway
-          FEISHU_SETUP
-            echo "  Feishu gateway configured and started"
-          else
-            echo "[6.5/7] Skipping Feishu (no credentials provided)"
-          fi
-
-          # [7/7] Signal CloudFormation
-          echo "[7/7] Signaling completion..."
-
-          # Save instance info
-          sudo -u ubuntu bash -c "echo '$INSTANCE_ID' > ~/.hermes/instance_id.txt"
-          sudo -u ubuntu bash -c "echo '$AWS_REGION' > ~/.hermes/region.txt"
-
-          # Build access info
-          ACCESS_INFO="hermes-agent ready | model: ${BedrockModel} | region: $AWS_REGION | instance: $INSTANCE_ID"
-
-          # Signal success
-          apt-get install -y -qq python3-pip 2>/dev/null
-          pip3 install https://s3.amazonaws.com/cloudformation-examples/aws-cfn-bootstrap-py3-latest.tar.gz 2>/dev/null || true
-
-          CFN_SIGNAL=$(which cfn-signal 2>/dev/null || find /usr -name cfn-signal 2>/dev/null | head -1)
-          if [ -n "$CFN_SIGNAL" ]; then
-            $CFN_SIGNAL -e 0 -d "$ACCESS_INFO" -r "Hermes Agent ready" '${HermesWaitHandle}'
-          else
-            SIGNAL_JSON="{\"Status\":\"SUCCESS\",\"Reason\":\"Hermes Agent ready\",\"UniqueId\":\"hermes\",\"Data\":\"$ACCESS_INFO\"}"
-            curl -X PUT -H 'Content-Type:' --data-binary "$SIGNAL_JSON" '${HermesWaitHandle}'
-          fi
-
-          echo "=========================================="
-          echo "Hermes Agent installation complete!"
-          echo "Model: ${BedrockModel}"
-          echo "Region: $AWS_REGION"
-          echo "=========================================="
+            echo "=========================================="
+            echo "Hermes Agent installation complete!"
+            echo "Version: ${HermesVersion}"
+            echo "Model: ${BedrockModel}"
+            echo "Region: $AWS_REGION"
+            echo "=========================================="
+          - FeishuSecretArn: !If [ConfigureFeishu, !Ref FeishuAppSecretStore, ""]
       Tags:
         - Key: Name
           Value: !Sub "${AWS::StackName}-instance"
