@@ -26,4 +26,5 @@ Notable changes to this template. The format follows [Keep a Changelog](https://
 - Dead `README_CN.md` link ([#2](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/2)).
 
 ### Fixed
+- Setup failed when Ubuntu's first-boot apt jobs held the dpkg lock (`Could not get lock /var/lib/dpkg/lock-frontend`); apt now waits up to 10 minutes for the lock ([#8](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/8)).
 - Setup failures now signal FAILURE to CloudFormation instead of success ([#1](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/1)).
