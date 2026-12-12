@@ -31,17 +31,17 @@ Metadata:
 Parameters:
   BedrockModel:
     Type: String
-    Default: "us.anthropic.claude-sonnet-5-5"
-    Description: "Bedrock model ID — US cross-region inference profiles (us.*) recommended for best capacity. List checked ACTIVE in us-east-1 on 2026-12-13."
+    Default: "global.anthropic.claude-sonnet-5-5"
+    Description: "Bedrock model ID. global.* profiles work in every Launch Stack region; us.amazon.nova-pro-v1:0 needs a US region; zai.glm-5 and deepseek.v3.2 are not in eu-west-1. Setup stops early if the model is not offered in the stack's region. Checked 2026-12-13."
     AllowedValues:
-      - "us.anthropic.claude-sonnet-5-5"
-      - "us.anthropic.claude-opus-5-5"
-      - "us.anthropic.claude-haiku-5-5"
-      - "us.anthropic.claude-sonnet-4-6"
-      - "us.amazon.nova-2-lite-v1:0"
+      - "global.anthropic.claude-sonnet-5-5"
+      - "global.anthropic.claude-opus-5-5"
+      - "global.anthropic.claude-haiku-5-5"
+      - "global.anthropic.claude-sonnet-4-6"
+      - "global.amazon.nova-2-lite-v1:0"
+      - "global.moonshotai.kimi-k3.1"
       - "us.amazon.nova-pro-v1:0"
-      - "us.moonshotai.kimi-k3.1"
-      - "us.zai.glm-5.4"
+      - "zai.glm-5"
       - "deepseek.v3.2"
 
   InstanceType:
@@ -373,6 +373,22 @@ Resources:
             # [4/7] Configure SSM Agent
             echo "[4/7] Configuring SSM Agent..."
             snap start amazon-ssm-agent 2>/dev/null || systemctl start amazon-ssm-agent 2>/dev/null || true
+
+            # [4.5/7] Check that the chosen model is offered in this region (stop early if not)
+            BEDROCK_MODEL='${BedrockModel}'
+            echo "[4.5/7] Checking Bedrock model $BEDROCK_MODEL in $AWS_REGION..."
+            if PROFILES=$(/usr/local/bin/aws bedrock list-inference-profiles --region "$AWS_REGION" \
+                  --query 'inferenceProfileSummaries[].inferenceProfileId' --output text) \
+               && MODELS=$(/usr/local/bin/aws bedrock list-foundation-models --region "$AWS_REGION" --by-inference-type ON_DEMAND \
+                  --query 'modelSummaries[].modelId' --output text); then
+              if printf '%s\n' $PROFILES $MODELS | grep -qxF "$BEDROCK_MODEL"; then
+                echo "  $BEDROCK_MODEL is available in $AWS_REGION"
+              else
+                fail "Bedrock model $BEDROCK_MODEL is not offered in $AWS_REGION; choose a global.* model"
+              fi
+            else
+              echo "  WARNING: could not list Bedrock models; continuing without the check"
+            fi
 
             # [5/7] Write Hermes config before install (the installer keeps an existing config.yaml)
             echo "[5/7] Writing Hermes config..."

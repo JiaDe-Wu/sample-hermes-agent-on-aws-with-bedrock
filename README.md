@@ -4,8 +4,6 @@
 
 > 🦞 **Sister project:** Prefer a TypeScript agent with 20+ IM channels and Web UI? See **[OpenClaw on AWS with Bedrock](https://github.com/aws-samples/sample-OpenClaw-on-AWS-with-Bedrock)** — same one-click CloudFormation + Bedrock deploy, built around the most popular open-source AI assistant (396K+ stars as of 2026-12-13).
 
-English | [简体中文](README_CN.md)
-
 ---
 
 ## ✅ Merged Upstream
@@ -95,7 +93,7 @@ This project is the **Hermes Agent** counterpart to our [OpenClaw on AWS with Be
 | **EU (Ireland)** | [![Launch Stack](https://s3.amazonaws.com/cloudformation-examples/cloudformation-launch-stack.png)](https://console.aws.amazon.com/cloudformation/home?region=eu-west-1#/stacks/create/review?stackName=hermes-bedrock&templateURL=https://sharefile-jiade.s3.cn-northwest-1.amazonaws.com.cn/hermes-bedrock.yaml) |
 | **Asia Pacific (Tokyo)** | [![Launch Stack](https://s3.amazonaws.com/cloudformation-examples/cloudformation-launch-stack.png)](https://console.aws.amazon.com/cloudformation/home?region=ap-northeast-1#/stacks/create/review?stackName=hermes-bedrock&templateURL=https://sharefile-jiade.s3.cn-northwest-1.amazonaws.com.cn/hermes-bedrock.yaml) |
 
-> Uses cross-region inference profiles — deploy in any region, requests auto-route to optimal locations.
+> The default model uses a **global** cross-region inference profile, so it works in all five regions above. Global profiles can serve a request from any commercial AWS Region; if your data must stay in one geography, switch to a geographic profile (for example `eu.anthropic.claude-sonnet-5-5` in eu-west-1 or `jp.anthropic.claude-sonnet-5-5` in ap-northeast-1) with `hermes model` after deployment. Setup stops early with a clear error if the chosen model is not offered in the stack's region.
 
 **What happens automatically:**
 - Creates VPC, subnets, security groups
@@ -184,7 +182,7 @@ Since Hermes v1.0, Feishu/Lark ships as the official `feishu` plugin. The templa
 
 | Command | What it does |
 |---------|-------------|
-| `/model us.amazon.nova-pro-v1:0` | Switch model mid-conversation |
+| `/model global.amazon.nova-2-lite-v1:0` | Switch model mid-conversation |
 | `/usage` | Show token count and cost |
 | `/new` | Start fresh conversation |
 | `Ctrl+C` | Interrupt current generation |
@@ -194,19 +192,19 @@ Since Hermes v1.0, Feishu/Lark ships as the official `feishu` plugin. The templa
 
 ## Available Bedrock Models
 
-Checked ACTIVE in `us-east-1` with `aws bedrock list-inference-profiles` / `list-foundation-models` on 2026-12-13.
+Availability in the five Launch Stack regions, read with `aws bedrock list-inference-profiles` / `list-foundation-models` on 2026-12-13:
 
-| Model | ID | Best For |
-|-------|-----|---------|
-| **Claude Sonnet 5.5** (default) | `us.anthropic.claude-sonnet-5-5` | General purpose, coding |
-| **Claude Opus 5.5** | `us.anthropic.claude-opus-5-5` | Most capable, complex reasoning |
-| **Claude Haiku 5.5** | `us.anthropic.claude-haiku-5-5` | Fast, cheap |
-| **Claude Sonnet 4.6** | `us.anthropic.claude-sonnet-4-6` | Previous generation |
-| **Amazon Nova 2 Lite** | `us.amazon.nova-2-lite-v1:0` | AWS-native, fast, 1M context |
-| **Amazon Nova Pro** | `us.amazon.nova-pro-v1:0` | AWS-native, balanced |
-| **Kimi K3.1** | `us.moonshotai.kimi-k3.1` | Open-weight, long context |
-| **GLM 5.4** | `us.zai.glm-5.4` | Open-weight |
-| **DeepSeek V3.2** | `deepseek.v3.2` | Strong open model |
+| Model | ID | us-east-1 | us-east-2 | us-west-2 | eu-west-1 | ap-northeast-1 | Best For |
+|-------|-----|:-:|:-:|:-:|:-:|:-:|---------|
+| **Claude Sonnet 5.5** (default) | `global.anthropic.claude-sonnet-5-5` | ✅ | ✅ | ✅ | ✅ | ✅ | General purpose, coding |
+| **Claude Opus 5.5** | `global.anthropic.claude-opus-5-5` | ✅ | ✅ | ✅ | ✅ | ✅ | Most capable, complex reasoning |
+| **Claude Haiku 5.5** | `global.anthropic.claude-haiku-5-5` | ✅ | ✅ | ✅ | ✅ | ✅ | Fast, cheap |
+| **Claude Sonnet 4.6** | `global.anthropic.claude-sonnet-4-6` | ✅ | ✅ | ✅ | ✅ | ✅ | Previous generation |
+| **Amazon Nova 2 Lite** | `global.amazon.nova-2-lite-v1:0` | ✅ | ✅ | ✅ | ✅ | ✅ | AWS-native, fast, 1M context |
+| **Kimi K3.1** | `global.moonshotai.kimi-k3.1` | ✅ | ✅ | ✅ | ✅ | ✅ | Open-weight, long context (check your Bedrock quota) |
+| **Amazon Nova Pro** | `us.amazon.nova-pro-v1:0` | ✅ | ✅ | ✅ | — | — | AWS-native, balanced (use `eu.` / `apac.` after deploy elsewhere) |
+| **GLM 5** | `zai.glm-5` | ✅ | ✅ | ✅ | — | ✅ | Open-weight |
+| **DeepSeek V3.2** | `deepseek.v3.2` | ✅ | ✅ | ✅ | — | ✅ | Strong open model |
 
 > Use `hermes model` to discover all available models in your region dynamically.
 
