@@ -221,20 +221,33 @@ You → Telegram/Discord/Slack/Feishu → EC2 (Hermes Agent) → Bedrock (Claude
 
 | Component | Purpose |
 |-----------|---------|
-| EC2 (t3.medium) | Runs Hermes Agent + gateway |
+| EC2 (t3.medium default; t4g/c7g Graviton optional) | Runs Hermes Agent + gateway |
 | IAM Role | Authenticates with Bedrock — no API keys |
 | SSM Session Manager | Secure access — no open ports |
 | VPC Endpoints (optional) | Private network to Bedrock |
 
 ## Cost
 
-| Component | Monthly |
-|-----------|---------|
-| EC2 (t3.medium) | ~$30 |
-| EBS (30GB gp3) | ~$2.40 |
-| VPC Endpoints (optional) | ~$22 |
-| Bedrock usage | Pay-per-use |
-| **Total infrastructure** | **~$33-65** |
+Monthly estimate in **us-east-1, On-Demand, 730 hours**, prices read from the AWS Price List API on 2026-12-13. Excludes Bedrock tokens, data transfer, and T-instance CPU credits beyond the baseline (unlimited mode). Other regions cost more or less; check the [AWS Pricing Calculator](https://calculator.aws/).
+
+| Instance type | Arch | vCPU / RAM | $/hour | EC2 / month | Total with VPC endpoints | Total without |
+|---|---|---|---:|---:|---:|---:|
+| t3.small | x86_64 | 2 / 2 GiB | 0.0208 | $15.18 | $50.43 | $21.23 |
+| **t3.medium** (default) | x86_64 | 2 / 4 GiB | 0.0416 | $30.37 | $65.62 | $36.42 |
+| t3.large | x86_64 | 2 / 8 GiB | 0.0832 | $60.74 | $95.99 | $66.79 |
+| t3.xlarge | x86_64 | 4 / 16 GiB | 0.1664 | $121.47 | $156.72 | $127.52 |
+| t4g.small | arm64 (Graviton2) | 2 / 2 GiB | 0.0168 | $12.26 | $47.51 | $18.31 |
+| t4g.medium | arm64 (Graviton2) | 2 / 4 GiB | 0.0336 | $24.53 | $59.78 | $30.58 |
+| t4g.large | arm64 (Graviton2) | 2 / 8 GiB | 0.0672 | $49.06 | $84.31 | $55.11 |
+| t4g.xlarge | arm64 (Graviton2) | 4 / 16 GiB | 0.1344 | $98.11 | $133.36 | $104.16 |
+| c7g.large | arm64 (Graviton3) | 2 / 4 GiB | 0.0725 | $52.93 | $88.18 | $58.98 |
+| c7g.xlarge | arm64 (Graviton3) | 4 / 8 GiB | 0.1450 | $105.85 | $141.10 | $111.90 |
+
+Fixed items included in both totals: EBS 30 GB gp3 at $0.08/GB-month = $2.40, and one public IPv4 address at $0.005/hour = $3.65. "With VPC endpoints" adds 4 interface endpoints (Bedrock runtime, SSM, SSM Messages, EC2 Messages) in one AZ at $0.01/hour each = $29.20, plus $0.01 per GB processed. The optional Feishu secret adds $0.40/month (Secrets Manager).
+
+`CreateVPCEndpoints=false` saves about $29/month; Bedrock and SSM traffic then goes over the internet through the instance's public IP, still encrypted with TLS and authenticated with the instance role.
+
+Graviton (t4g, c7g) instances use the arm64 Ubuntu 24.04 AMI, picked automatically. The Hermes installer ships linux-arm64 builds of its tools (Python, uv, Node.js, ripgrep, Chromium); the arm64 path has not yet been tested end to end in a stack.
 
 ## Cleanup
 

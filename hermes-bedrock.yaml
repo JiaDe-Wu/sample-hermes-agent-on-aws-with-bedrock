@@ -47,12 +47,18 @@ Parameters:
   InstanceType:
     Type: String
     Default: "t3.medium"
-    Description: "EC2 instance type — t3.medium recommended (2 vCPU, 4GB RAM)"
+    Description: "EC2 instance type — t3.medium recommended (2 vCPU, 4GB RAM). t4g/c7g are AWS Graviton (arm64); the arm64 Ubuntu AMI is selected automatically."
     AllowedValues:
       - "t3.small"
       - "t3.medium"
       - "t3.large"
       - "t3.xlarge"
+      - "t4g.small"
+      - "t4g.medium"
+      - "t4g.large"
+      - "t4g.xlarge"
+      - "c7g.large"
+      - "c7g.xlarge"
 
   KeyPairName:
     Type: AWS::EC2::KeyPair::KeyName
@@ -94,6 +100,13 @@ Parameters:
 Conditions:
   CreateEndpoints: !Equals [!Ref CreateVPCEndpoints, "true"]
   AllowSSH: !Not [!Equals [!Ref AllowedSSHCIDR, "127.0.0.1/32"]]
+  UseArm64: !Or
+    - !Equals [!Ref InstanceType, "t4g.small"]
+    - !Equals [!Ref InstanceType, "t4g.medium"]
+    - !Equals [!Ref InstanceType, "t4g.large"]
+    - !Equals [!Ref InstanceType, "t4g.xlarge"]
+    - !Equals [!Ref InstanceType, "c7g.large"]
+    - !Equals [!Ref InstanceType, "c7g.xlarge"]
   ConfigureFeishu: !And
     - !Not [!Equals [!Ref FeishuAppId, ""]]
     - !Not [!Equals [!Ref FeishuAppSecret, ""]]
@@ -308,7 +321,10 @@ Resources:
   HermesInstance:
     Type: AWS::EC2::Instance
     Properties:
-      ImageId: '{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id}}'
+      ImageId: !If
+        - UseArm64
+        - '{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id}}'
+        - '{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id}}'
       InstanceType: !Ref InstanceType
       KeyName: !Ref KeyPairName
       IamInstanceProfile: !Ref HermesInstanceProfile
@@ -367,7 +383,8 @@ Resources:
 
             # [3/7] Install AWS CLI v2
             echo "[3/7] Installing AWS CLI..."
-            curl -fsS "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip || fail "AWS CLI download failed"
+            # uname -m is x86_64 or aarch64, matching the AWS CLI download names
+            curl -fsS "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o /tmp/awscliv2.zip || fail "AWS CLI download failed"
             (cd /tmp && unzip -q awscliv2.zip && ./aws/install && rm -rf aws awscliv2.zip) || fail "AWS CLI install failed"
 
             # [4/7] Configure SSM Agent
@@ -535,5 +552,5 @@ Outputs:
     Description: "Estimated monthly infrastructure cost (USD)"
     Value: !If
       - CreateEndpoints
-      - "EC2: ~$30 | EBS: ~$2.40 | VPC Endpoints: ~$22 | Bedrock: pay-per-use | Total: ~$55-65/month"
-      - "EC2: ~$30 | EBS: ~$2.40 | VPC Endpoints: $0 | Bedrock: pay-per-use | Total: ~$33-43/month"
+      - "us-east-1 on-demand, t3.medium (2026-12-13): EC2 ~$30.37 | EBS 30 GB ~$2.40 | Public IPv4 ~$3.65 | 4 VPC endpoints ~$29.20 + $0.01/GB | Bedrock pay-per-use | Total ~$66/month. Other instance types: see README."
+      - "us-east-1 on-demand, t3.medium (2026-12-13): EC2 ~$30.37 | EBS 30 GB ~$2.40 | Public IPv4 ~$3.65 | VPC endpoints $0 | Bedrock pay-per-use | Total ~$36/month. Other instance types: see README."
