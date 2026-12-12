@@ -67,7 +67,7 @@ aws cloudformation create-stack \
   --template-body file://hermes-bedrock.yaml \
   --parameters \
     ParameterKey=KeyPairName,ParameterValue="$KEYPAIR_NAME" \
-    ParameterKey=BedrockModel,ParameterValue=us.anthropic.claude-sonnet-5-5 \
+    ParameterKey=BedrockModel,ParameterValue=global.anthropic.claude-sonnet-5-5 \
     ParameterKey=InstanceType,ParameterValue=t3.medium \
     ParameterKey=CreateVPCEndpoints,ParameterValue=true \
   --capabilities CAPABILITY_IAM \
