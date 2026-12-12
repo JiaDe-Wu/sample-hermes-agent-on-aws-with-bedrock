@@ -294,6 +294,10 @@ Follows the same architecture as [OpenClaw's `extensions/amazon-bedrock/`](https
 - 🛡️ **Private network** — VPC Endpoints keep Bedrock traffic off the internet (optional)
 - 📊 **Audit trail** — CloudTrail logs every Bedrock API call
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose changes and run the checks, [ROADMAP.md](ROADMAP.md) for planned work and good first issues, and [CHANGELOG.md](CHANGELOG.md) for what changed.
+
 ## License
 
 MIT. Hermes Agent is [MIT licensed](https://github.com/NousResearch/hermes-agent/blob/main/LICENSE).

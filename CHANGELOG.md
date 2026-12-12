@@ -1,0 +1,25 @@
+# Changelog
+
+Notable changes to this template. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There are no tagged releases yet; changes are listed by pull request.
+
+## Unreleased
+
+### Added
+- Community files: contributing guide, issue forms (bug, feature, new channel), pull request template, roadmap and this changelog ([#3](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/3)).
+- UserData checks that the chosen Bedrock model is offered in the stack's region and stops early if not ([#2](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/2)).
+- `HermesVersion` parameter (default `v1.0.2`) ([#1](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/1)).
+
+### Changed
+- Default model `global.anthropic.claude-sonnet-5-5`; Claude, Nova 2 Lite and Kimi K3.1 use `global.*` profiles that work in all five Launch Stack regions; `us.zai.glm-5.4` replaced with `zai.glm-5` ([#2](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/2)).
+- Hermes Agent is installed with the official v1.0 installer pinned to a release tag, with the `bedrock` and `anthropic` extras; Python 3.14 is managed by the installer ([#1](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/1)).
+- Feishu/Lark uses the official `feishu` plugin; the App Secret is stored in AWS Secrets Manager instead of instance user data ([#1](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/1)).
+- Approval setting written as `approvals.mode: smart`, the key Hermes v1.0 reads ([#1](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/1)).
+- Model list refreshed to Claude 5.5, Nova 2 Lite, Kimi K3.1 and others; LEGACY Llama 4 removed ([#1](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/1)).
+- Traffic workflow reads the `TRAFFIC_TOKEN` secret, skips without it, and records only HTTP 200 responses ([#1](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/1)).
+
+### Removed
+- Fork-branch install option, unused SSM parameter and CloudWatch agent permissions, and HTTP 403 traffic records ([#1](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/1)).
+- Dead `README_CN.md` link ([#2](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/2)).
+
+### Fixed
+- Setup failures now signal FAILURE to CloudFormation instead of success ([#1](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/1)).
