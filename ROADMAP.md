@@ -4,7 +4,7 @@ Planned work for the template, roughly in order. Open an issue or a draft PR if 
 
 ## In progress
 
-- **AgentCore Runtime**: a design for running Hermes on Amazon Bedrock AgentCore Runtime as an alternative to EC2 (design doc first).
+- **AgentCore Runtime**: design proposal in [docs/agentcore-runtime-design.md](docs/agentcore-runtime-design.md) ([#7](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/7)); next step is a spike, after maintainer review.
 
 ## Done
 

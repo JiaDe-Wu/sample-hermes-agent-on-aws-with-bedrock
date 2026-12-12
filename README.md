@@ -335,7 +335,7 @@ Follows the same architecture as [OpenClaw's `extensions/amazon-bedrock/`](https
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose changes and run the checks, [ROADMAP.md](ROADMAP.md) for planned work and good first issues, and [CHANGELOG.md](CHANGELOG.md) for what changed.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose changes and run the checks, [ROADMAP.md](ROADMAP.md) for planned work and good first issues, and [CHANGELOG.md](CHANGELOG.md) for what changed. A design for an Amazon Bedrock AgentCore Runtime option is in [docs/agentcore-runtime-design.md](docs/agentcore-runtime-design.md).
 
 ## License
 
