@@ -1,0 +1,36 @@
+name: New channel
+description: Ask for a messaging platform (Slack, Telegram, DingTalk, ...) to be configurable from the template
+labels: ["channel"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The template only wires up platforms that Hermes Agent supports officially, in core or as an official plugin
+        (see `hermes plugins search` and [hermes-official-plugins](https://github.com/NousResearch/hermes-official-plugins)).
+        Ask upstream for platforms that Hermes does not support yet.
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: Slack
+    validations:
+      required: true
+  - type: input
+    id: upstream
+    attributes:
+      label: Hermes support
+      description: Core feature or plugin name, with a link to its docs.
+      placeholder: "official plugin `slack`, https://..."
+    validations:
+      required: true
+  - type: textarea
+    id: credentials
+    attributes:
+      label: Credentials and settings
+      description: Which values the template would need to ask for (they will be stored in Secrets Manager), and whether the platform needs an inbound webhook or works over an outbound connection.
+    validations:
+      required: true
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case

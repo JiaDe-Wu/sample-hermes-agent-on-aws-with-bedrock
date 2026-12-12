@@ -1,0 +1,49 @@
+name: Bug report
+description: The stack failed, Hermes did not start, or something does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please remove account IDs, keys and other secrets from anything you paste.
+        Problems inside Hermes Agent itself belong in [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent/issues).
+  - type: dropdown
+    id: method
+    attributes:
+      label: How did you deploy?
+      options:
+        - Launch Stack button
+        - deploy.sh
+        - aws cloudformation create-stack
+    validations:
+      required: true
+  - type: input
+    id: region
+    attributes:
+      label: AWS Region
+      placeholder: us-east-1
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: BedrockModel parameter
+      placeholder: global.anthropic.claude-sonnet-5-5
+  - type: input
+    id: version
+    attributes:
+      label: HermesVersion parameter / `hermes --version` output
+      placeholder: v1.0.2
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The failed stack event reason, and the end of `/var/log/hermes-setup.log` on the instance (`sudo tail -50 /var/log/hermes-setup.log`).
+      render: shell
