@@ -23,6 +23,12 @@ Metadata:
         Parameters:
           - HermesVersion
       - Label:
+          default: "Optional AWS Skills (read-only, off by default)"
+        Parameters:
+          - EnableBillingSkill
+          - EnableCloudWatchSkill
+          - EnableModelSwitchSkill
+      - Label:
           default: "Messaging (Optional)"
         Parameters:
           - FeishuAppId
@@ -84,6 +90,24 @@ Parameters:
     ConstraintDescription: "Must be a Hermes Agent release tag such as v1.0.2"
     Description: "Hermes Agent release tag to install with the official installer (pinned to the tag's commit). See https://github.com/NousResearch/hermes-agent/releases"
 
+  EnableBillingSkill:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: "Pre-install the aws-billing-summary skill and grant the instance role ce:GetCostAndUsage (read-only; each Cost Explorer request is billed)"
+
+  EnableCloudWatchSkill:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: "Pre-install the cloudwatch-error-summary skill and grant read-only Logs Insights access (logs:DescribeLogGroups, StartQuery, GetQueryResults, StopQuery) to every log group in this region"
+
+  EnableModelSwitchSkill:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: "Pre-install the bedrock-model-switch skill (no extra permissions)"
+
   FeishuAppId:
     Type: String
     Default: ""
@@ -107,6 +131,8 @@ Conditions:
     - !Equals [!Ref InstanceType, "t4g.xlarge"]
     - !Equals [!Ref InstanceType, "c7g.large"]
     - !Equals [!Ref InstanceType, "c7g.xlarge"]
+  InstallBillingSkill: !Equals [!Ref EnableBillingSkill, "true"]
+  InstallCloudWatchSkill: !Equals [!Ref EnableCloudWatchSkill, "true"]
   ConfigureFeishu: !And
     - !Not [!Equals [!Ref FeishuAppId, ""]]
     - !Not [!Equals [!Ref FeishuAppSecret, ""]]
@@ -289,6 +315,31 @@ Resources:
                     - 'secretsmanager:GetSecretValue'
                   Resource: !Ref FeishuAppSecretStore
           - !Ref AWS::NoValue
+        - !If
+          - InstallBillingSkill
+          - PolicyName: CostExplorerRead
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - 'ce:GetCostAndUsage'
+                  Resource: '*'
+          - !Ref AWS::NoValue
+        - !If
+          - InstallCloudWatchSkill
+          - PolicyName: CloudWatchLogsInsightsRead
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - 'logs:DescribeLogGroups'
+                    - 'logs:StartQuery'
+                    - 'logs:GetQueryResults'
+                    - 'logs:StopQuery'
+                  Resource: '*'
+          - !Ref AWS::NoValue
 
   HermesInstanceProfile:
     Type: AWS::IAM::InstanceProfile
@@ -467,6 +518,34 @@ Resources:
               echo "export AWS_DEFAULT_REGION=$AWS_REGION"
             } >> ~/.bashrc
             HERMES_INSTALL
+
+            # [6.2/7] Optional AWS skills, copied from a fixed commit of this repository
+            SKILLS_REPO=https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock.git
+            SKILLS_COMMIT=89b8322f5201eff1dd4c9e6d4d5b79ef3b93e6fd
+            SKILL_BILLING='${EnableBillingSkill}'
+            SKILL_CLOUDWATCH='${EnableCloudWatchSkill}'
+            SKILL_MODEL_SWITCH='${EnableModelSwitchSkill}'
+            SKILLS=""
+            if [ "$SKILL_BILLING" = true ]; then SKILLS="$SKILLS aws-billing-summary"; fi
+            if [ "$SKILL_CLOUDWATCH" = true ]; then SKILLS="$SKILLS cloudwatch-error-summary"; fi
+            if [ "$SKILL_MODEL_SWITCH" = true ]; then SKILLS="$SKILLS bedrock-model-switch"; fi
+            if [ -n "$SKILLS" ]; then
+              echo "[6.2/7] Installing AWS skills:$SKILLS"
+              sudo -H -u ubuntu env SKILLS="$SKILLS" SKILLS_REPO="$SKILLS_REPO" SKILLS_COMMIT="$SKILLS_COMMIT" bash << 'SKILLS_INSTALL' || fail "AWS skills install failed"
+            set -euo pipefail
+            SRC=$(mktemp -d)
+            git clone -q --filter=blob:none --no-checkout "$SKILLS_REPO" "$SRC"
+            git -C "$SRC" checkout -q "$SKILLS_COMMIT" -- skills/aws
+            mkdir -p ~/.hermes/skills/aws
+            for s in $SKILLS; do
+              rm -rf ~/.hermes/skills/aws/"$s"
+              cp -r "$SRC/skills/aws/$s" ~/.hermes/skills/aws/
+            done
+            rm -rf "$SRC"
+            SKILLS_INSTALL
+            else
+              echo "[6.2/7] Skipping AWS skills (none enabled)"
+            fi
 
             # [6.5/7] Configure Feishu gateway (only when App ID and App Secret were provided)
             FEISHU_APP_ID='${FeishuAppId}'

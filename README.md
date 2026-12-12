@@ -155,6 +155,18 @@ hermes chat
 
 ## Using Hermes Agent
 
+### Optional AWS Skills
+
+Three Hermes skills ship in [`skills/aws/`](skills/aws/) and can be pre-installed at deploy time. Each is off by default; turning one on also adds only the read-only permissions it needs to the instance role.
+
+| Parameter | Skill | What it does | Extra permissions |
+|---|---|---|---|
+| `EnableBillingSkill` | `aws-billing-summary` | Month-to-date cost by service vs. the same days last month (Cost Explorer) | `ce:GetCostAndUsage` |
+| `EnableCloudWatchSkill` | `cloudwatch-error-summary` | Most frequent error lines in chosen log groups (Logs Insights) | `logs:DescribeLogGroups`, `logs:StartQuery`, `logs:GetQueryResults`, `logs:StopQuery` |
+| `EnableModelSwitchSkill` | `bedrock-model-switch` | Lists models offered in the region, checks an ID and switches `model.default` | none |
+
+Then ask Hermes, for example: "How is my AWS bill this month compared with last month?" Cost Explorer requests and Logs Insights scans are billed by AWS; each skill's `SKILL.md` lists the details.
+
 ### Feishu (飞书) Integration — Zero Extra Steps
 
 If you provided `FeishuAppId` and `FeishuAppSecret` during deployment, the Feishu gateway is already running. Just message your bot in Feishu — it works immediately.
