@@ -538,9 +538,11 @@ Resources:
 
             # [1/7] System packages
             echo "[1/7] Updating system..."
-            apt-get update -qq
-            apt-get upgrade -y -qq
-            apt-get install -y -qq git curl unzip ca-certificates libatomic1 || fail "apt-get install failed"
+            # Ubuntu runs apt jobs at first boot; wait for the dpkg lock instead of failing
+            APT_LOCK="-o DPkg::Lock::Timeout=600"
+            apt-get $APT_LOCK update -qq || fail "apt-get update failed"
+            apt-get $APT_LOCK upgrade -y -qq || fail "apt-get upgrade failed"
+            apt-get $APT_LOCK install -y -qq git curl unzip ca-certificates libatomic1 || fail "apt-get install failed"
 
             # [2/7] Detect region and instance
             echo "[2/7] Detecting AWS region..."
