@@ -4,13 +4,23 @@ Planned work for the template, roughly in order. Open an issue or a draft PR if 
 
 ## In progress
 
-- **More messaging channels**: parameters for platforms that Hermes supports officially, with credentials in AWS Secrets Manager.
 - **AgentCore Runtime**: a design for running Hermes on Amazon Bedrock AgentCore Runtime as an alternative to EC2 (design doc first).
 
 ## Done
 
 - Graviton instance types and cost table ([#4](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/4)).
 - Optional AWS skills: billing summary, CloudWatch error summary, Bedrock model switch ([#5](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/5)).
+
+- Telegram, Slack, Discord and QQ Bot channel parameters ([#6](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/6)).
+
+## Channels not wired into the template yet
+
+| Platform | Hermes support | Why not yet |
+|---|---|---|
+| Weixin (personal WeChat) | official `weixin` plugin | Needs an interactive QR login; run `hermes gateway setup` on the instance after deployment. |
+| DingTalk | `dingtalk` Hermes Labs plugin | Not an official plugin; the template only wires official support. |
+| WeCom (Enterprise WeChat) | `wecom` Hermes Labs plugin | Same as DingTalk; callback mode also needs an inbound URL. |
+| WhatsApp, Signal, Matrix, Mattermost, Email, Teams, ... | core | Candidates for more parameters; some need inbound webhooks or extra services. Open a **New channel** issue to ask for one. |
 
 ## Good first issue candidates
 

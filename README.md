@@ -167,6 +167,20 @@ Three Hermes skills ship in [`skills/aws/`](skills/aws/) and can be pre-installe
 
 Then ask Hermes, for example: "How is my AWS bill this month compared with last month?" Cost Explorer requests and Logs Insights scans are billed by AWS; each skill's `SKILL.md` lists the details.
 
+### Messaging Channels
+
+Provide credentials at deploy time and the template starts the Hermes messaging gateway as a systemd user service. Every channel below connects **outbound** (WebSocket or long polling), so no inbound port or public URL is needed. Tokens and secrets go to AWS Secrets Manager; the instance role can read only the stack's own secrets.
+
+| Channel | Parameters | Hermes support |
+|---|---|---|
+| Feishu / Lark | `FeishuAppId`, `FeishuAppSecret` | official `feishu` plugin |
+| Telegram | `TelegramBotToken`, `TelegramAllowedUsers` | core (long polling) |
+| Slack | `SlackBotToken` (`xoxb-`), `SlackAppToken` (`xapp-`), `SlackAllowedUsers` | core (Socket Mode) |
+| Discord | `DiscordBotToken`, `DiscordAllowedUsers` | core (Gateway WebSocket; turn on Message Content Intent) |
+| QQ Bot | `QQBotAppId`, `QQBotClientSecret`, `QQBotAllowedUsers` | official `qqbot` plugin |
+
+Leave the `*AllowedUsers` parameter empty to use DM pairing: an unknown user gets a one-time code, and you approve it on the instance with `hermes pairing approve <platform> <code>`. Setup guides for each platform: [Hermes messaging docs](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/). Other platforms (WhatsApp, Matrix, Teams, Weixin, DingTalk, WeCom, ...) can be added after deployment with `hermes gateway setup`; see [ROADMAP.md](ROADMAP.md).
+
 ### Feishu (飞书) Integration — Zero Extra Steps
 
 If you provided `FeishuAppId` and `FeishuAppSecret` during deployment, the Feishu gateway is already running. Just message your bot in Feishu — it works immediately.

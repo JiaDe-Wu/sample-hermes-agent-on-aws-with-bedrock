@@ -5,6 +5,7 @@ Notable changes to this template. The format follows [Keep a Changelog](https://
 ## Unreleased
 
 ### Added
+- Optional Telegram, Slack, Discord and QQ Bot channels (credentials in one Secrets Manager secret, outbound connections only, DM pairing when no allowlist is given) ([#6](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/6)).
 - Optional AWS skills (`aws-billing-summary`, `cloudwatch-error-summary`, `bedrock-model-switch`) with `EnableBillingSkill`, `EnableCloudWatchSkill` and `EnableModelSwitchSkill` parameters, off by default; each adds only read-only permissions ([#5](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/5)).
 - AWS Graviton instance types (t4g.small to t4g.xlarge, c7g.large, c7g.xlarge) with automatic arm64 AMI and AWS CLI selection, and a monthly cost table in the README ([#4](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/4)).
 - Community files: contributing guide, issue forms (bug, feature, new channel), pull request template, roadmap and this changelog ([#3](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/3)).
