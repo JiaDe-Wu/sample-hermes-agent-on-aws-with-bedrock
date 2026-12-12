@@ -12,7 +12,7 @@ BLUE='\033[0;34m'
 NC='\033[0m'
 
 STACK_NAME=${1:-hermes-bedrock}
-REGION=${2:-us-east-2}
+REGION=${2:-us-east-1}
 KEYPAIR_NAME=${3}
 
 echo -e "${BLUE}=========================================="
@@ -67,7 +67,7 @@ aws cloudformation create-stack \
   --template-body file://hermes-bedrock.yaml \
   --parameters \
     ParameterKey=KeyPairName,ParameterValue="$KEYPAIR_NAME" \
-    ParameterKey=BedrockModel,ParameterValue=us.anthropic.claude-sonnet-4-6 \
+    ParameterKey=BedrockModel,ParameterValue=us.anthropic.claude-sonnet-5-5 \
     ParameterKey=InstanceType,ParameterValue=t3.medium \
     ParameterKey=CreateVPCEndpoints,ParameterValue=true \
   --capabilities CAPABILITY_IAM \

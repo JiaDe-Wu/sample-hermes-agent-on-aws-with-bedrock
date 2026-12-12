@@ -12,35 +12,64 @@ jobs:
       contents: write
 
     steps:
+      # The traffic API needs a token with the repository "Administration: read"
+      # permission, which GITHUB_TOKEN cannot have. Store a fine-grained PAT
+      # scoped to this repository as the TRAFFIC_TOKEN secret.
+      - name: Check for TRAFFIC_TOKEN
+        id: token
+        env:
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+        run: |
+          if [ -z "$TRAFFIC_TOKEN" ]; then
+            echo "::notice::TRAFFIC_TOKEN secret is not set; skipping traffic collection"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.token.outputs.present == 'true'
 
       - name: Fetch traffic data
+        if: steps.token.outputs.present == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           DATE=$(date -u +%Y-%m-%d)
-          REPO="${{ github.repository }}"
-
-          CLONES=$(curl -s \
-            -H "Authorization: token $GH_TOKEN" \
-            -H "Accept: application/vnd.github.v3+json" \
-            "https://api.github.com/repos/$REPO/traffic/clones")
-
-          VIEWS=$(curl -s \
-            -H "Authorization: token $GH_TOKEN" \
-            -H "Accept: application/vnd.github.v3+json" \
-            "https://api.github.com/repos/$REPO/traffic/views")
-
           mkdir -p traffic
-          echo "{\"fetched_at\":\"$DATE\",\"clones\":$CLONES}" >> traffic/clones-history.ndjson
-          echo "{\"fetched_at\":\"$DATE\",\"views\":$VIEWS}" >> traffic/views-history.ndjson
 
-          echo "Fetched traffic data for $DATE"
+          # Append one NDJSON line only when the API answers HTTP 200.
+          fetch() {
+            local endpoint="$1" file="$2" body status
+            body=$(mktemp)
+            status=$(curl -sS -o "$body" -w '%{http_code}' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$REPO/traffic/$endpoint") || status=000
+            if [ "$status" != "200" ]; then
+              echo "::warning::traffic/$endpoint returned HTTP $status; nothing recorded"
+              rm -f "$body"
+              return 0
+            fi
+            jq -c --arg d "$DATE" --arg k "$endpoint" '{fetched_at: $d, ($k): .}' "$body" >> "traffic/$file"
+            rm -f "$body"
+            echo "Recorded traffic/$endpoint for $DATE"
+          }
+
+          fetch clones clones-history.ndjson
+          fetch views views-history.ndjson
 
       - name: Commit traffic data
+        if: steps.token.outputs.present == 'true'
         run: |
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
           git add traffic/
-          git diff --staged --quiet || git commit -m "chore: traffic data $(date -u +%Y-%m-%d)"
+          if git diff --staged --quiet; then
+            echo "No new traffic data"
+            exit 0
+          fi
+          git commit -m "chore: traffic data $(date -u +%Y-%m-%d)"
           git push
