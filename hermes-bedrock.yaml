@@ -33,6 +33,16 @@ Metadata:
         Parameters:
           - FeishuAppId
           - FeishuAppSecret
+          - TelegramBotToken
+          - TelegramAllowedUsers
+          - SlackBotToken
+          - SlackAppToken
+          - SlackAllowedUsers
+          - DiscordBotToken
+          - DiscordAllowedUsers
+          - QQBotAppId
+          - QQBotClientSecret
+          - QQBotAllowedUsers
 
 Parameters:
   BedrockModel:
@@ -121,6 +131,76 @@ Parameters:
     NoEcho: true
     Description: "Feishu/Lark App Secret (optional). Stored in AWS Secrets Manager, never in instance user data."
 
+  TelegramBotToken:
+    Type: String
+    Default: ""
+    NoEcho: true
+    AllowedPattern: "^([0-9]+:[A-Za-z0-9_-]+)?$"
+    ConstraintDescription: "A Telegram bot token from @BotFather (digits:characters), or empty"
+    Description: "Telegram bot token (optional, leave empty to skip Telegram). Stored in Secrets Manager. Uses long polling, no inbound port."
+
+  TelegramAllowedUsers:
+    Type: String
+    Default: ""
+    AllowedPattern: "^[0-9,]*$"
+    Description: "Comma-separated Telegram user IDs allowed to talk to the bot. Empty: unknown users get a pairing code you approve with 'hermes pairing approve'."
+
+  SlackBotToken:
+    Type: String
+    Default: ""
+    NoEcho: true
+    AllowedPattern: "^(xoxb-[A-Za-z0-9-]+)?$"
+    ConstraintDescription: "A Slack Bot User OAuth Token (xoxb-...), or empty"
+    Description: "Slack Bot User OAuth Token, xoxb-... (optional; Slack needs this and the App-Level Token). Stored in Secrets Manager."
+
+  SlackAppToken:
+    Type: String
+    Default: ""
+    NoEcho: true
+    AllowedPattern: "^(xapp-[A-Za-z0-9-]+)?$"
+    ConstraintDescription: "A Slack App-Level Token (xapp-...), or empty"
+    Description: "Slack App-Level Token, xapp-... (Socket Mode, no inbound port). Stored in Secrets Manager."
+
+  SlackAllowedUsers:
+    Type: String
+    Default: ""
+    AllowedPattern: "^[A-Z0-9,]*$"
+    Description: "Comma-separated Slack member IDs (U...) allowed to talk to the bot. Empty: pairing code."
+
+  DiscordBotToken:
+    Type: String
+    Default: ""
+    NoEcho: true
+    AllowedPattern: "^[A-Za-z0-9._-]*$"
+    ConstraintDescription: "A Discord bot token, or empty"
+    Description: "Discord bot token (optional; enable Message Content Intent). Stored in Secrets Manager. Gateway WebSocket, no inbound port."
+
+  DiscordAllowedUsers:
+    Type: String
+    Default: ""
+    AllowedPattern: "^[0-9,]*$"
+    Description: "Comma-separated Discord user IDs allowed to talk to the bot. Empty: pairing code."
+
+  QQBotAppId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^[0-9]*$"
+    Description: "QQ Bot App ID from q.qq.com (optional; QQ Bot needs this and the client secret). Official qqbot plugin, WebSocket, no inbound port."
+
+  QQBotClientSecret:
+    Type: String
+    Default: ""
+    NoEcho: true
+    AllowedPattern: "^[A-Za-z0-9]*$"
+    ConstraintDescription: "Letters and digits only, or empty"
+    Description: "QQ Bot client secret (AppSecret). Stored in Secrets Manager."
+
+  QQBotAllowedUsers:
+    Type: String
+    Default: ""
+    AllowedPattern: "^[A-Za-z0-9,]*$"
+    Description: "Comma-separated QQ user openids allowed to talk to the bot. Empty: pairing code."
+
 Conditions:
   CreateEndpoints: !Equals [!Ref CreateVPCEndpoints, "true"]
   AllowSSH: !Not [!Equals [!Ref AllowedSSHCIDR, "127.0.0.1/32"]]
@@ -133,6 +213,19 @@ Conditions:
     - !Equals [!Ref InstanceType, "c7g.xlarge"]
   InstallBillingSkill: !Equals [!Ref EnableBillingSkill, "true"]
   InstallCloudWatchSkill: !Equals [!Ref EnableCloudWatchSkill, "true"]
+  ConfigureTelegram: !Not [!Equals [!Ref TelegramBotToken, ""]]
+  ConfigureSlack: !And
+    - !Not [!Equals [!Ref SlackBotToken, ""]]
+    - !Not [!Equals [!Ref SlackAppToken, ""]]
+  ConfigureDiscord: !Not [!Equals [!Ref DiscordBotToken, ""]]
+  ConfigureQQBot: !And
+    - !Not [!Equals [!Ref QQBotAppId, ""]]
+    - !Not [!Equals [!Ref QQBotClientSecret, ""]]
+  ConfigureChannels: !Or
+    - !Condition ConfigureTelegram
+    - !Condition ConfigureSlack
+    - !Condition ConfigureDiscord
+    - !Condition ConfigureQQBot
   ConfigureFeishu: !And
     - !Not [!Equals [!Ref FeishuAppId, ""]]
     - !Not [!Equals [!Ref FeishuAppSecret, ""]]
@@ -157,6 +250,21 @@ Resources:
     Properties:
       Description: !Sub "Feishu/Lark App Secret for Hermes Agent stack ${AWS::StackName}"
       SecretString: !Ref FeishuAppSecret
+
+  # ==================== Messaging channel secrets (optional) ====================
+  MessagingSecretStore:
+    Type: AWS::SecretsManager::Secret
+    Condition: ConfigureChannels
+    Properties:
+      Description: !Sub "Telegram / Slack / Discord / QQ Bot credentials for Hermes Agent stack ${AWS::StackName}"
+      SecretString: !Sub
+        - '{"TELEGRAM_BOT_TOKEN":"${Telegram}","SLACK_BOT_TOKEN":"${SlackBot}","SLACK_APP_TOKEN":"${SlackApp}","DISCORD_BOT_TOKEN":"${Discord}","QQ_APP_ID":"${QQAppId}","QQ_CLIENT_SECRET":"${QQSecret}"}'
+        - Telegram: !If [ConfigureTelegram, !Ref TelegramBotToken, ""]
+          SlackBot: !If [ConfigureSlack, !Ref SlackBotToken, ""]
+          SlackApp: !If [ConfigureSlack, !Ref SlackAppToken, ""]
+          Discord: !If [ConfigureDiscord, !Ref DiscordBotToken, ""]
+          QQAppId: !If [ConfigureQQBot, !Ref QQBotAppId, ""]
+          QQSecret: !If [ConfigureQQBot, !Ref QQBotClientSecret, ""]
 
   # ==================== VPC and Network ====================
   HermesVPC:
@@ -314,6 +422,17 @@ Resources:
                   Action:
                     - 'secretsmanager:GetSecretValue'
                   Resource: !Ref FeishuAppSecretStore
+          - !Ref AWS::NoValue
+        - !If
+          - ConfigureChannels
+          - PolicyName: MessagingSecretRead
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - 'secretsmanager:GetSecretValue'
+                  Resource: !Ref MessagingSecretStore
           - !Ref AWS::NoValue
         - !If
           - InstallBillingSkill
@@ -547,33 +666,74 @@ Resources:
               echo "[6.2/7] Skipping AWS skills (none enabled)"
             fi
 
-            # [6.5/7] Configure Feishu gateway (only when App ID and App Secret were provided)
+            # [6.5/7] Messaging channels: only the ones whose credentials were provided.
+            # All of them connect outbound (WebSocket or long polling); no inbound port is opened.
+            ENV_FILE=/home/ubuntu/.hermes/.env
+            touch "$ENV_FILE"
+            chown ubuntu:ubuntu "$ENV_FILE"
+            chmod 600 "$ENV_FILE"
+            GATEWAY_PLUGINS=""
+            GATEWAY_EXTRAS=""
             FEISHU_APP_ID='${FeishuAppId}'
             FEISHU_SECRET_ARN='${FeishuSecretArn}'
+            MESSAGING_SECRET_ARN='${MessagingSecretArn}'
             if [ -n "$FEISHU_SECRET_ARN" ]; then
-              echo "[6.5/7] Configuring Feishu gateway..."
+              echo "[6.5/7] Configuring Feishu..."
               FEISHU_APP_SECRET=$(/usr/local/bin/aws secretsmanager get-secret-value --region "$AWS_REGION" \
                 --secret-id "$FEISHU_SECRET_ARN" --query SecretString --output text) || fail "could not read the Feishu secret"
-              touch /home/ubuntu/.hermes/.env
               {
                 echo "FEISHU_APP_ID=$FEISHU_APP_ID"
                 echo "FEISHU_APP_SECRET=$FEISHU_APP_SECRET"
                 echo "FEISHU_DOMAIN=feishu"
-              } >> /home/ubuntu/.hermes/.env
+              } >> "$ENV_FILE"
               unset FEISHU_APP_SECRET
-              chown ubuntu:ubuntu /home/ubuntu/.hermes/.env
-              chmod 600 /home/ubuntu/.hermes/.env
+              # Feishu/Lark ships as the official 'feishu' plugin since Hermes v1.0
+              GATEWAY_PLUGINS="$GATEWAY_PLUGINS feishu"
+            fi
+            if [ -n "$MESSAGING_SECRET_ARN" ]; then
+              echo "[6.5/7] Configuring messaging channels..."
+              MESSAGING_JSON=$(/usr/local/bin/aws secretsmanager get-secret-value --region "$AWS_REGION" \
+                --secret-id "$MESSAGING_SECRET_ARN" --query SecretString --output text) || fail "could not read the messaging secret"
+              printf '%s' "$MESSAGING_JSON" | python3 -c 'import json, sys
+            for key, value in json.load(sys.stdin).items():
+                if value:
+                    print("%s=%s" % (key, value))' >> "$ENV_FILE" || fail "could not write messaging credentials"
+              # Python extras for the core adapters, and the official qqbot plugin
+              GATEWAY_EXTRAS=$(printf '%s' "$MESSAGING_JSON" | python3 -c 'import json, sys
+            d = json.load(sys.stdin)
+            print(" ".join(e for e, k in (("telegram", "TELEGRAM_BOT_TOKEN"), ("slack", "SLACK_BOT_TOKEN"), ("discord", "DISCORD_BOT_TOKEN")) if d.get(k)))')
+              if printf '%s' "$MESSAGING_JSON" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("QQ_APP_ID") else 1)'; then
+                GATEWAY_PLUGINS="$GATEWAY_PLUGINS qqbot"
+              fi
+              unset MESSAGING_JSON
+              TELEGRAM_ALLOWED_USERS='${TelegramAllowedUsers}'
+              SLACK_ALLOWED_USERS='${SlackAllowedUsers}'
+              DISCORD_ALLOWED_USERS='${DiscordAllowedUsers}'
+              QQ_ALLOWED_USERS='${QQBotAllowedUsers}'
+              if [ -n "$TELEGRAM_ALLOWED_USERS" ]; then echo "TELEGRAM_ALLOWED_USERS=$TELEGRAM_ALLOWED_USERS" >> "$ENV_FILE"; fi
+              if [ -n "$SLACK_ALLOWED_USERS" ]; then echo "SLACK_ALLOWED_USERS=$SLACK_ALLOWED_USERS" >> "$ENV_FILE"; fi
+              if [ -n "$DISCORD_ALLOWED_USERS" ]; then echo "DISCORD_ALLOWED_USERS=$DISCORD_ALLOWED_USERS" >> "$ENV_FILE"; fi
+              if [ -n "$QQ_ALLOWED_USERS" ]; then echo "QQ_ALLOWED_USERS=$QQ_ALLOWED_USERS" >> "$ENV_FILE"; fi
+            fi
+            if [ -n "$FEISHU_SECRET_ARN" ] || [ -n "$MESSAGING_SECRET_ARN" ]; then
+              echo "  plugins:$GATEWAY_PLUGINS extras: $GATEWAY_EXTRAS"
               loginctl enable-linger ubuntu
-              sudo -H -u ubuntu env XDG_RUNTIME_DIR="/run/user/$(id -u ubuntu)" bash << 'FEISHU_SETUP' || fail "Feishu gateway setup failed"
+              sudo -H -u ubuntu env XDG_RUNTIME_DIR="/run/user/$(id -u ubuntu)" GATEWAY_PLUGINS="$GATEWAY_PLUGINS" GATEWAY_EXTRAS="$GATEWAY_EXTRAS" bash << 'GATEWAY_SETUP' || fail "messaging gateway setup failed"
             set -euo pipefail
             export PATH="$HOME/.local/bin:$PATH"
-            # Feishu/Lark ships as the official 'feishu' plugin since Hermes v1.0
-            hermes plugins install feishu --yes-deps --enable
+            for plugin in $GATEWAY_PLUGINS; do
+              hermes plugins install "$plugin" --yes-deps --enable --force
+              # --force keeps an existing enable choice (qqbot ships pre-installed); enable explicitly
+              hermes plugins enable "$plugin"
+            done
+            set --
+            for extra in $GATEWAY_EXTRAS; do set -- "$@" --extra "$extra"; done
+            if [ "$#" -gt 0 ]; then hermes pm install "$@"; fi
             hermes gateway install --if-missing --start-on-login
-            FEISHU_SETUP
-              echo "  Feishu gateway configured and started"
+            GATEWAY_SETUP
+              echo "  Messaging gateway configured and started"
             else
-              echo "[6.5/7] Skipping Feishu (no App ID and App Secret provided)"
+              echo "[6.5/7] Skipping messaging gateway (no channel credentials provided)"
             fi
 
             # [7/7] Signal CloudFormation
@@ -589,6 +749,7 @@ Resources:
             echo "Region: $AWS_REGION"
             echo "=========================================="
           - FeishuSecretArn: !If [ConfigureFeishu, !Ref FeishuAppSecretStore, ""]
+            MessagingSecretArn: !If [ConfigureChannels, !Ref MessagingSecretStore, ""]
       Tags:
         - Key: Name
           Value: !Sub "${AWS::StackName}-instance"
