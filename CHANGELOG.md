@@ -4,6 +4,9 @@ Notable changes to this template. The format follows [Keep a Changelog](https://
 
 ## Unreleased
 
+### Fixed
+- Messaging channels: the setup step installs the gateway service with `hermes gateway install --start-on-login`. The previous `--if-missing` honoured the installer's recorded `decline`, so the service was never installed and channels did not start. Existing stacks: run the SSM command in the README's Messaging Channels section.
+
 ### Added
 - Optional Hermes Mobile app access with `EnableMobileAccess`: CloudFront VPC origin and distribution, NAT gateway for a private instance subnet, port 9120 open to CloudFront only, session token in Secrets Manager, gateway configured by an SSM association so existing stacks keep their instance; guide in `docs/mobile-app-cloudfront.md`.
 - `UbuntuAmiId` parameter to pin the instance AMI, so a stack update does not replace the instance when Canonical publishes a newer AMI.

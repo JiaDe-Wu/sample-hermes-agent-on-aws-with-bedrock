@@ -26,7 +26,7 @@ What the parameter adds to the stack:
 | CloudFront VPC origin and distribution | HTTPS front door for the phone. |
 | SSM State Manager association | Configures the gateway on the running instance: `webapp.enabled`, `webapp.host` = private IP, `webapp.public_url` = the distribution URL, a systemd drop-in that loads the token, then restarts the gateway and checks that `/api/status` reports `auth_required: true` with `session-token`. |
 
-The instance itself is not changed, so turning the parameter on for an existing stack keeps the instance and everything in `~/.hermes`.
+These resources do not touch the instance, so turning the parameter on for an existing stack keeps the instance and everything in `~/.hermes`. Stacks created before the 2026-12-19 gateway fix also pick up a UserData change, which stops and starts the instance once (see step 3).
 
 ## Before you start
 
@@ -77,7 +77,7 @@ The template reads the latest Ubuntu AMI from SSM on every stack update. If Cano
      --query 'Changes[].ResourceChange.[Action,LogicalResourceId,Replacement]' --output table
    ```
 
-3. Check the table. `HermesInstance` shows `Modify` with Replacement `Conditional`: CloudFormation cannot compare the AMI until it runs, and with `UbuntuAmiId` set to the current AMI the value does not change. **If `HermesInstance` shows `True`, stop** and delete the change set (`aws cloudformation delete-change-set ...`). `PublicRoute` shows `Modify` / `False`; everything else is `Add`.
+3. Check the table. `HermesInstance` shows `Modify` with Replacement `Conditional`: CloudFormation cannot compare the AMI until it runs, and with `UbuntuAmiId` set to the current AMI the value does not change. **If `HermesInstance` shows `True`, stop** and delete the change set (`aws cloudformation delete-change-set ...`). `PublicRoute` shows `Modify` / `False`; everything else is `Add`. On stacks created before the 2026-12-19 gateway fix the `HermesInstance` details also list `UserData`: CloudFormation then stops and starts the instance once during the update (about 1 minute in our test), keeping the instance ID, EBS volume and `~/.hermes`; the public IP changes.
 
 4. Apply it and wait (15 minutes in our test):
 
@@ -88,7 +88,7 @@ The template reads the latest Ubuntu AMI from SSM on every stack update. If Cano
 
 During the update the default route switches to the NAT gateway; in our test outbound internet access dropped for about 30 seconds at that moment, while Bedrock and SSM over the VPC endpoints stayed reachable. At the end the gateway restarts once to load the Webapp settings. Messaging channels reconnect after both. If the update fails, CloudFormation rolls back to the previous state.
 
-If your gateway was not running before (stacks with no messaging channel), the association installs the gateway service.
+If no gateway service is installed (stacks with no messaging channel, or channel stacks created before the 2026-12-19 gateway fix, see the README's Messaging Channels section), the association installs it, which also starts those channels.
 
 ## Connect the app
 
