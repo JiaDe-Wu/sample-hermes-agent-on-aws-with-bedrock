@@ -181,6 +181,12 @@ Provide credentials at deploy time and the template starts the Hermes messaging 
 
 Leave the `*AllowedUsers` parameter empty to use DM pairing: an unknown user gets a one-time code, and you approve it on the instance with `hermes pairing approve <platform> <code>`. Setup guides for each platform: [Hermes messaging docs](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/). Other platforms (WhatsApp, Matrix, Teams, Weixin, DingTalk, WeCom, ...) can be added after deployment with `hermes gateway setup`; see [ROADMAP.md](ROADMAP.md).
 
+### Hermes Mobile App (Optional)
+
+Set `EnableMobileAccess=true` to use the [Hermes Mobile](https://hermes-agent.nousresearch.com/docs/user-guide/mobile) app with this instance. The phone connects over HTTPS to an Amazon CloudFront distribution, which reaches the gateway on the instance's private IP through a VPC origin; no inbound port is open to the internet and nothing besides the app is installed on the phone. Sign-in uses a session token kept in Secrets Manager (`MobileAppTokenCommand` output). Messaging channels keep working. It adds a NAT gateway, about $37/month in us-east-1.
+
+Existing stacks can turn it on in place without replacing the instance, but pin the current AMI first. Steps, security model, cost, measured latency and cleanup: [docs/mobile-app-cloudfront.md](docs/mobile-app-cloudfront.md).
+
 ### Feishu (飞书) Integration — Zero Extra Steps
 
 If you provided `FeishuAppId` and `FeishuAppSecret` during deployment, the Feishu gateway is already running. Just message your bot in Feishu — it works immediately.
@@ -251,6 +257,7 @@ You → Telegram/Discord/Slack/Feishu → EC2 (Hermes Agent) → Bedrock (Claude
 | IAM Role | Authenticates with Bedrock — no API keys |
 | SSM Session Manager | Secure access — no open ports |
 | VPC Endpoints (optional) | Private network to Bedrock |
+| CloudFront VPC origin + NAT gateway (optional, `EnableMobileAccess`) | HTTPS entry for the Hermes Mobile app; the instance subnet becomes private |
 
 ## Cost
 
@@ -270,6 +277,8 @@ Monthly estimate in **us-east-1, On-Demand, 730 hours**, prices read from the AW
 | c7g.xlarge | arm64 (Graviton3) | 4 / 8 GiB | 0.1450 | $105.85 | $141.10 | $111.90 |
 
 Fixed items included in both totals: EBS 30 GB gp3 at $0.08/GB-month = $2.40, and one public IPv4 address at $0.005/hour = $3.65. "With VPC endpoints" adds 4 interface endpoints (Bedrock runtime, SSM, SSM Messages, EC2 Messages) in one AZ at $0.01/hour each = $29.20, plus $0.01 per GB processed. The optional Feishu secret adds $0.40/month (Secrets Manager).
+
+`EnableMobileAccess=true` adds a NAT gateway with its IPv4 address ($36.50/month plus $0.045/GB) and a Secrets Manager secret ($0.40/month); see [docs/mobile-app-cloudfront.md](docs/mobile-app-cloudfront.md#cost).
 
 `CreateVPCEndpoints=false` saves about $29/month; Bedrock and SSM traffic then goes over the internet through the instance's public IP, still encrypted with TLS and authenticated with the instance role.
 
@@ -329,7 +338,7 @@ Follows the same architecture as [OpenClaw's `extensions/amazon-bedrock/`](https
 ## Security
 
 - 🔐 **No API keys** — IAM role authentication via instance metadata
-- 🔒 **No open ports** — SSM Session Manager (SSH optional, disabled by default)
+- 🔒 **No open ports** — SSM Session Manager (SSH optional, disabled by default). With `EnableMobileAccess=true`, port 9120 accepts only CloudFront's origin-facing servers and requires the session token
 - 🛡️ **Private network** — VPC Endpoints keep Bedrock traffic off the internet (optional)
 - 📊 **Audit trail** — CloudTrail logs every Bedrock API call
 

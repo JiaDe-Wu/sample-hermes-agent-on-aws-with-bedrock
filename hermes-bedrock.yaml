@@ -13,6 +13,7 @@ Metadata:
         Parameters:
           - InstanceType
           - KeyPairName
+          - UbuntuAmiId
       - Label:
           default: "Network & Security"
         Parameters:
@@ -28,6 +29,10 @@ Metadata:
           - EnableBillingSkill
           - EnableCloudWatchSkill
           - EnableModelSwitchSkill
+      - Label:
+          default: "Hermes Mobile app access (Optional)"
+        Parameters:
+          - EnableMobileAccess
       - Label:
           default: "Messaging (Optional)"
         Parameters:
@@ -80,6 +85,12 @@ Parameters:
     Type: AWS::EC2::KeyPair::KeyName
     Description: "EC2 key pair for emergency SSH access"
 
+  UbuntuAmiId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(ami-[0-9a-f]{8,17})?$"
+    Description: "Leave empty to use the latest Ubuntu 24.04 AMI. When you update an existing stack, set this to the instance's current AMI ID; otherwise a newer Ubuntu AMI replaces the instance and its ~/.hermes data."
+
   AllowedSSHCIDR:
     Type: String
     Default: "127.0.0.1/32"
@@ -99,6 +110,12 @@ Parameters:
     AllowedPattern: "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
     ConstraintDescription: "Must be a Hermes Agent release tag such as v1.0.2"
     Description: "Hermes Agent release tag to install with the official installer (pinned to the tag's commit). See https://github.com/NousResearch/hermes-agent/releases"
+
+  EnableMobileAccess:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: "Reach the gateway from the Hermes Mobile app through a CloudFront VPC origin (HTTPS, no inbound port open to the internet). Moves the instance subnet behind a new NAT gateway, opens 9120 to CloudFront only, and turns on session-token sign-in. Adds ~$37/month. See docs/mobile-app-cloudfront.md."
 
   EnableBillingSkill:
     Type: String
@@ -201,9 +218,33 @@ Parameters:
     AllowedPattern: "^[A-Za-z0-9,]*$"
     Description: "Comma-separated QQ user openids allowed to talk to the bot. Empty: pairing code."
 
+Mappings:
+  # com.amazonaws.global.cloudfront.origin-facing, read with
+  # aws ec2 describe-managed-prefix-lists on 2026-12-19 (regions that support CloudFront VPC origins)
+  CloudFrontOriginFacing:
+    us-east-1: {PrefixList: pl-3b927c52}
+    us-east-2: {PrefixList: pl-b6a144df}
+    us-west-1: {PrefixList: pl-4ea04527}
+    us-west-2: {PrefixList: pl-82a045eb}
+    ca-central-1: {PrefixList: pl-38a64351}
+    sa-east-1: {PrefixList: pl-5da64334}
+    eu-west-1: {PrefixList: pl-4fa04526}
+    eu-west-2: {PrefixList: pl-93a247fa}
+    eu-west-3: {PrefixList: pl-75b1541c}
+    eu-central-1: {PrefixList: pl-a3a144ca}
+    eu-north-1: {PrefixList: pl-fab65393}
+    ap-northeast-1: {PrefixList: pl-58a04531}
+    ap-northeast-2: {PrefixList: pl-22a6434b}
+    ap-northeast-3: {PrefixList: pl-31a14458}
+    ap-southeast-1: {PrefixList: pl-31a34658}
+    ap-southeast-2: {PrefixList: pl-b8a742d1}
+    ap-south-1: {PrefixList: pl-9aa247f3}
+
 Conditions:
   CreateEndpoints: !Equals [!Ref CreateVPCEndpoints, "true"]
   AllowSSH: !Not [!Equals [!Ref AllowedSSHCIDR, "127.0.0.1/32"]]
+  MobileAccess: !Equals [!Ref EnableMobileAccess, "true"]
+  HasAmiOverride: !Not [!Equals [!Ref UbuntuAmiId, ""]]
   UseArm64: !Or
     - !Equals [!Ref InstanceType, "t4g.small"]
     - !Equals [!Ref InstanceType, "t4g.medium"]
@@ -318,7 +359,10 @@ Resources:
     Properties:
       RouteTableId: !Ref PublicRouteTable
       DestinationCidrBlock: "0.0.0.0/0"
-      GatewayId: !Ref InternetGateway
+      # With mobile access on, the instance subnet becomes private (CloudFront VPC origins
+      # require one) and reaches the internet through the NAT gateway below.
+      GatewayId: !If [MobileAccess, !Ref AWS::NoValue, !Ref InternetGateway]
+      NatGatewayId: !If [MobileAccess, !Ref MobileNatGateway, !Ref AWS::NoValue]
 
   SubnetRouteTableAssociation:
     Type: AWS::EC2::SubnetRouteTableAssociation
@@ -490,11 +534,16 @@ Resources:
   # ==================== EC2 Instance ====================
   HermesInstance:
     Type: AWS::EC2::Instance
+    # Outbound internet (IGW, or the NAT gateway with mobile access on) must exist before setup runs
+    DependsOn: PublicRoute
     Properties:
       ImageId: !If
-        - UseArm64
-        - '{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id}}'
-        - '{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id}}'
+        - HasAmiOverride
+        - !Ref UbuntuAmiId
+        - !If
+          - UseArm64
+          - '{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id}}'
+          - '{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id}}'
       InstanceType: !Ref InstanceType
       KeyName: !Ref KeyPairName
       IamInstanceProfile: !Ref HermesInstanceProfile
@@ -756,6 +805,221 @@ Resources:
         - Key: Name
           Value: !Sub "${AWS::StackName}-instance"
 
+  # ==================== Hermes Mobile app access (optional) ====================
+  # CloudFront VPC origin -> instance private IP:9120 (gateway Webapp listener).
+  # Nothing here changes the instance itself, so turning it on for an existing stack keeps
+  # the instance and ~/.hermes (keep UbuntuAmiId set to the current AMI, see its description).
+  MobileNatSubnet:
+    Type: AWS::EC2::Subnet
+    Condition: MobileAccess
+    Properties:
+      VpcId: !Ref HermesVPC
+      CidrBlock: "10.0.3.0/24"
+      MapPublicIpOnLaunch: false
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-nat"
+
+  MobileNatRouteTable:
+    Type: AWS::EC2::RouteTable
+    Condition: MobileAccess
+    Properties:
+      VpcId: !Ref HermesVPC
+
+  MobileNatRoute:
+    Type: AWS::EC2::Route
+    Condition: MobileAccess
+    DependsOn: AttachGateway
+    Properties:
+      RouteTableId: !Ref MobileNatRouteTable
+      DestinationCidrBlock: "0.0.0.0/0"
+      GatewayId: !Ref InternetGateway
+
+  MobileNatSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: MobileAccess
+    Properties:
+      SubnetId: !Ref MobileNatSubnet
+      RouteTableId: !Ref MobileNatRouteTable
+
+  MobileNatEip:
+    Type: AWS::EC2::EIP
+    Condition: MobileAccess
+    DependsOn: AttachGateway
+    Properties:
+      Domain: vpc
+
+  MobileNatGateway:
+    Type: AWS::EC2::NatGateway
+    Condition: MobileAccess
+    DependsOn: MobileNatRoute
+    Properties:
+      AllocationId: !GetAtt MobileNatEip.AllocationId
+      SubnetId: !Ref MobileNatSubnet
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-nat"
+
+  MobileGatewayIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: MobileAccess
+    Properties:
+      GroupId: !Ref HermesSecurityGroup
+      IpProtocol: tcp
+      FromPort: 9120
+      ToPort: 9120
+      SourcePrefixListId: !FindInMap [CloudFrontOriginFacing, !Ref AWS::Region, PrefixList]
+      Description: "Hermes Webapp from CloudFront origin-facing servers only"
+
+  MobileSessionToken:
+    Type: AWS::SecretsManager::Secret
+    Condition: MobileAccess
+    Properties:
+      Description: !Sub "Hermes Mobile app session token for stack ${AWS::StackName}"
+      GenerateSecretString:
+        PasswordLength: 48
+        ExcludePunctuation: true
+
+  MobileSessionTokenRead:
+    Type: AWS::IAM::Policy
+    Condition: MobileAccess
+    Properties:
+      PolicyName: MobileSessionTokenRead
+      Roles: [!Ref HermesInstanceRole]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - 'secretsmanager:GetSecretValue'
+            Resource: !Ref MobileSessionToken
+
+  MobileVpcOrigin:
+    Type: AWS::CloudFront::VpcOrigin
+    Condition: MobileAccess
+    Properties:
+      VpcOriginEndpointConfig:
+        Name: !Sub "${AWS::StackName}-hermes"
+        Arn: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${HermesInstance}"
+        HTTPPort: 9120
+        HTTPSPort: 443
+        OriginProtocolPolicy: http-only
+
+  MobileDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: MobileAccess
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub "Hermes Mobile app access for ${AWS::StackName}"
+        PriceClass: PriceClass_All
+        HttpVersion: http2
+        Origins:
+          - Id: hermes-gateway
+            DomainName: !GetAtt HermesInstance.PrivateDnsName
+            VpcOriginConfig:
+              VpcOriginId: !Ref MobileVpcOrigin
+              OriginReadTimeout: 60
+              OriginKeepaliveTimeout: 60
+        DefaultCacheBehavior:
+          TargetOriginId: hermes-gateway
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: false
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad          # Managed-CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3  # Managed-AllViewer (Host, Authorization, cookies, query, Upgrade)
+
+  # Configures the gateway Webapp on the running instance (no UserData change, so no reboot).
+  MobileGatewaySetup:
+    Type: AWS::SSM::Association
+    Condition: MobileAccess
+    DependsOn: [HermesWaitCondition, PublicRoute, MobileSessionTokenRead]
+    Properties:
+      Name: AWS-RunShellScript
+      AssociationName: !Sub "${AWS::StackName}-mobile-access"
+      Targets:
+        - Key: InstanceIds
+          Values: [!Ref HermesInstance]
+      WaitForSuccessTimeoutSeconds: 900
+      Parameters:
+        executionTimeout: ["600"]
+        commands:
+          - !Sub |
+            #!/bin/bash
+            set -euo pipefail
+            REGION='${AWS::Region}'
+            SECRET_ARN='${MobileSessionToken}'
+            PUBLIC_URL='https://${MobileDistribution.DomainName}'
+            PORT=9120
+            U=ubuntu
+            UNIT=hermes-gateway.service
+            cloud-init status --wait >/dev/null 2>&1 || true
+            IMDS=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 300')
+            IP=$(curl -s -H "X-aws-ec2-metadata-token: $IMDS" http://169.254.169.254/latest/meta-data/local-ipv4)
+            [ -n "$IP" ] || { echo "could not read the private IP"; exit 1; }
+
+            # The token is read at every gateway start into the user's runtime dir (tmpfs), never to disk.
+            install -d -m 755 /usr/local/lib/hermes-mobile
+            cat > /usr/local/lib/hermes-mobile/fetch-session-token << 'FETCH'
+            #!/bin/bash
+            set -uo pipefail
+            umask 077
+            OUT="$XDG_RUNTIME_DIR/hermes-session-token"
+            for _ in 1 2 3 4 5 6; do
+              if /usr/local/bin/aws secretsmanager get-secret-value --region "$1" --secret-id "$2" \
+                   --query SecretString --output text > "$OUT.tmp"; then
+                mv "$OUT.tmp" "$OUT"
+                exit 0
+              fi
+              sleep 5
+            done
+            # Fail closed: without a current token the Webapp stays off
+            rm -f "$OUT.tmp" "$OUT"
+            exit 1
+            FETCH
+            chmod 755 /usr/local/lib/hermes-mobile/fetch-session-token
+
+            loginctl enable-linger "$U"
+            UID_U=$(id -u "$U")
+            for _ in $(seq 1 30); do [ -S "/run/user/$UID_U/bus" ] && break; sleep 2; done
+            run_u() { sudo -H -u "$U" env XDG_RUNTIME_DIR="/run/user/$UID_U" PATH="/home/$U/.local/bin:/usr/local/bin:/usr/bin:/bin" "$@"; }
+            run_u hermes config set webapp.enabled true
+            run_u hermes config set webapp.host "$IP"
+            run_u hermes config set webapp.port "$PORT"
+            run_u hermes config set webapp.public_url "$PUBLIC_URL"
+            # Stacks without messaging channels have no gateway service yet. The installer records
+            # "decline" (--no-gateway-service), which --if-missing honours, so install explicitly.
+            if ! run_u systemctl --user cat "$UNIT" > /dev/null 2>&1; then
+              run_u hermes gateway install --start-on-login < /dev/null
+            fi
+
+            DROP="/home/$U/.config/systemd/user/$UNIT.d"
+            install -d -o "$U" -g "$U" "$DROP"
+            cat > "$DROP/mobile-access.conf" << DROPIN
+            [Service]
+            # '-': a failed read keeps the gateway (and messaging channels) running; the Webapp then stays off
+            ExecStartPre=-/usr/local/lib/hermes-mobile/fetch-session-token $REGION $SECRET_ARN
+            Environment=HERMES_DASHBOARD_SESSION_TOKEN=file:%t/hermes-session-token
+            DROPIN
+            chown "$U:$U" "$DROP/mobile-access.conf"
+            run_u systemctl --user daemon-reload
+            run_u systemctl --user restart "$UNIT"
+
+            for _ in $(seq 1 36); do
+              if curl -s --max-time 5 "http://$IP:$PORT/api/status" | python3 -c 'import json, sys
+            d = json.load(sys.stdin)
+            sys.exit(0 if d.get("auth_required") and "session-token" in d.get("auth_providers", []) else 1)' 2>/dev/null; then
+                echo "Hermes Mobile access ready: $PUBLIC_URL (sign-in: session token)"
+                exit 0
+              fi
+              sleep 5
+            done
+            echo "The Webapp did not start with session-token sign-in"
+            run_u hermes webapp --status || true
+            exit 1
+
 Outputs:
   Step1InstallSSMPlugin:
     Description: "STEP 1: Install SSM Session Manager Plugin (one-time, on your local computer)"
@@ -796,3 +1060,13 @@ Outputs:
       - CreateEndpoints
       - "us-east-1 on-demand, t3.medium (2026-12-13): EC2 ~$30.37 | EBS 30 GB ~$2.40 | Public IPv4 ~$3.65 | 4 VPC endpoints ~$29.20 + $0.01/GB | Bedrock pay-per-use | Total ~$66/month. Other instance types: see README."
       - "us-east-1 on-demand, t3.medium (2026-12-13): EC2 ~$30.37 | EBS 30 GB ~$2.40 | Public IPv4 ~$3.65 | VPC endpoints $0 | Bedrock pay-per-use | Total ~$36/month. Other instance types: see README."
+
+  MobileAppUrl:
+    Condition: MobileAccess
+    Description: "Hermes Mobile: Connect to a Self-Hosted Server -> Gateway address (no port), Sign In -> Token"
+    Value: !Sub "https://${MobileDistribution.DomainName}"
+
+  MobileAppTokenCommand:
+    Condition: MobileAccess
+    Description: "Run on your computer to read the session token for the app (treat it like a password)"
+    Value: !Sub "aws secretsmanager get-secret-value --region ${AWS::Region} --secret-id ${MobileSessionToken} --query SecretString --output text"
