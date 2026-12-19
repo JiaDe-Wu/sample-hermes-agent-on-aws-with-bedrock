@@ -114,7 +114,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" $URL/
 
 - **The URL is public; the gateway's sign-in is the only gate.** Anyone can load `/login` and `/api/status` (version and `auth_required`). Everything else returns `401` (REST) or `403` (WebSocket) without the token. Treat the token like a password: it grants full control of the agent, including its shell.
 - **No inbound port is open to the internet.** The instance subnet has no route to the internet gateway, and the security group admits `9120` only from CloudFront's origin-facing servers. Traffic from CloudFront to the instance runs over the VPC origin's private connection.
-- **The token stays off disk.** It lives in Secrets Manager; the instance role can read only that secret. A systemd drop-in (`~/.config/systemd/user/hermes-gateway.service.d/mobile-access.conf`) fetches it into `/run/user/1000/hermes-session-token` at each gateway start. If the read fails, the gateway and messaging channels still start and the Webapp stays off.
+- **The token stays off disk.** It lives in Secrets Manager; the instance role can read only that secret. A systemd drop-in (`~/.config/systemd/user/hermes-gateway.service.d/mobile-access.conf`) fetches it into `/run/user/<uid>/hermes-session-token` (the `ubuntu` user's runtime dir, uid 1000 on the stock AMI) at each gateway start. If the read fails, the gateway and messaging channels still start and the Webapp stays off.
 - **Rotate the token** by writing a new value and restarting the gateway:
 
   ```bash
@@ -123,7 +123,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" $URL/
   aws secretsmanager put-secret-value --region $REGION --secret-id "$SECRET" \
     --secret-string "$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 48)"
   aws ssm send-command --region $REGION --instance-ids $IID --document-name AWS-RunShellScript \
-    --parameters 'commands=["sudo -u ubuntu XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart hermes-gateway"]'
+    --parameters 'commands=["sudo -u ubuntu XDG_RUNTIME_DIR=/run/user/$(id -u ubuntu) systemctl --user restart hermes-gateway"]'
   ```
 
   Then sign in again in the app with the new token.
