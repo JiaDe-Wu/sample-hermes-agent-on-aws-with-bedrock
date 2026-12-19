@@ -780,7 +780,10 @@ Resources:
             set --
             for extra in $GATEWAY_EXTRAS; do set -- "$@" --extra "$extra"; done
             if [ "$#" -gt 0 ]; then hermes pm install "$@"; fi
-            hermes gateway install --if-missing --start-on-login
+            # The installer ran with --no-gateway-service, which records service_install_choice: decline;
+            # --if-missing would honour it and install nothing, so install explicitly. stdin is this
+            # heredoc, so give the command /dev/null. (MobileGatewaySetup skips the install when the unit exists.)
+            hermes gateway install --start-on-login < /dev/null
             GATEWAY_SETUP
               echo "  Messaging gateway configured and started"
             else

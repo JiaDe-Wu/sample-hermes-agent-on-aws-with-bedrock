@@ -179,6 +179,15 @@ Provide credentials at deploy time and the template starts the Hermes messaging 
 | Discord | `DiscordBotToken`, `DiscordAllowedUsers` | core (Gateway WebSocket; turn on Message Content Intent) |
 | QQ Bot | `QQBotAppId`, `QQBotClientSecret`, `QQBotAllowedUsers` | official `qqbot` plugin |
 
+> **Stacks created before the 2026-12-19 gateway fix:** the installer records `gateway.service_install_choice: decline`, and the old setup step (`hermes gateway install --if-missing`) honoured it, so the gateway service was never installed and channels did not start. Check with `hermes gateway status` on the instance. Fix it in place, without a stack update (tested: the service is installed, enabled, starts again after a reboot):
+>
+> ```bash
+> aws ssm send-command --region <region> --instance-ids <instance-id> --document-name AWS-RunShellScript \
+>   --parameters 'commands=["loginctl enable-linger ubuntu","sudo -H -u ubuntu env XDG_RUNTIME_DIR=/run/user/$(id -u ubuntu) /home/ubuntu/.local/bin/hermes gateway install --start-on-login < /dev/null"]'
+> ```
+>
+> Updating such a stack to the current template changes the instance's UserData, so CloudFormation stops and starts the instance once (about 1 minute in our test; same instance and EBS data, new public IP). UserData does not run again after the first boot, so the update alone does not install the service; run the command above. Set `UbuntuAmiId` to the instance's current AMI when you update (see [docs/mobile-app-cloudfront.md](docs/mobile-app-cloudfront.md#option-2-existing-stack-keeps-the-instance-and-its-data)).
+
 Leave the `*AllowedUsers` parameter empty to use DM pairing: an unknown user gets a one-time code, and you approve it on the instance with `hermes pairing approve <platform> <code>`. Setup guides for each platform: [Hermes messaging docs](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/). Other platforms (WhatsApp, Matrix, Teams, Weixin, DingTalk, WeCom, ...) can be added after deployment with `hermes gateway setup`; see [ROADMAP.md](ROADMAP.md).
 
 ### Hermes Mobile App (Optional)
