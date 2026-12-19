@@ -5,6 +5,8 @@ Notable changes to this template. The format follows [Keep a Changelog](https://
 ## Unreleased
 
 ### Added
+- Optional Hermes Mobile app access with `EnableMobileAccess`: CloudFront VPC origin and distribution, NAT gateway for a private instance subnet, port 9120 open to CloudFront only, session token in Secrets Manager, gateway configured by an SSM association so existing stacks keep their instance; guide in `docs/mobile-app-cloudfront.md`.
+- `UbuntuAmiId` parameter to pin the instance AMI, so a stack update does not replace the instance when Canonical publishes a newer AMI.
 - Design proposal for running Hermes on Amazon Bedrock AgentCore Runtime, `docs/agentcore-runtime-design.md` ([#7](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/7)).
 - Optional Telegram, Slack, Discord and QQ Bot channels (credentials in one Secrets Manager secret, outbound connections only, DM pairing when no allowlist is given) ([#6](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/6)).
 - Optional AWS skills (`aws-billing-summary`, `cloudwatch-error-summary`, `bedrock-model-switch`) with `EnableBillingSkill`, `EnableCloudWatchSkill` and `EnableModelSwitchSkill` parameters, off by default; each adds only read-only permissions ([#5](https://github.com/JiaDe-Wu/sample-hermes-agent-on-aws-with-bedrock/pull/5)).
